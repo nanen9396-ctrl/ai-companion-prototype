@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { LivingGamePanel } from "./LivingGamePanel.jsx";
+import { chatMessages, requestChat } from "./chatRequest.js";
 import {
   applyMissionMove,
   applyPlantCare,
@@ -805,13 +806,14 @@ export function App() {
     addNotification({ title: "资料已保存", text: "他会把这些信息用于之后的对话。", tab: "me" });
   }
 
-  async function fetchDevices() {
+  async function fetchDevices(timeoutMs) {
     if (!activation?.userId) return;
     const response = await fetch("/api/devices", {
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
       headers: { "x-user-id": activation.userId },
     });
-    const data = await response.json().catch(() => ({}));
-    if (response.ok) setDevices(data.devices || []);
+    const data = await response.json().catch(() => null);
+    if (response.ok && Array.isArray(data?.devices)) setDevices(data.devices);
   }
 
   async function addDevice(event) {
@@ -888,7 +890,7 @@ export function App() {
       return;
     }
 
-    const outgoing = { from: "me", text, time: nowLabel() };
+    const outgoing = { from: "me", text, time: nowLabel(), unconfirmed: true };
     const nextMessages = [...messages, outgoing];
     setModelTone(inferModelTone(text, mood));
     setMessages(nextMessages);
@@ -899,38 +901,29 @@ export function App() {
     setIsReplying(true);
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: nextMessages
-            .filter((message) => message.from === "me" || message.from === "him")
-            .slice(-12)
-            .map((message) => ({
-              role: message.from === "him" ? "assistant" : "user",
-              content: message.text,
-            })),
-          preferences,
-          userId: activation?.userId,
-          profile: userProfile,
-          devices,
-        }),
+      const data = await requestChat({
+        messages: chatMessages(messages, text),
+        preferences,
+        userId: activation?.userId,
+        profile: userProfile,
+        devices,
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || "DeepSeek request failed");
+      setMessages((current) => current.map((message) =>
+        message === outgoing ? { ...message, unconfirmed: false } : message
+      ));
+      let refresh;
       if (Array.isArray(data.devices)) {
         setDevices(data.devices);
       } else if (isActivated) {
-        await fetchDevices();
+        refresh = fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
-      await typeAssistantReply(data.reply);
+      await Promise.all([typeAssistantReply(data.reply), refresh]);
       if (!isActivated) setFreeMessagesSent((count) => count + 1);
     } catch (error) {
-      console.error(error);
       setMessages((current) => [
         ...current,
-        { from: "system", text: `DeepSeek 未连接：${error.message}`, time: nowLabel() },
+        { from: "system", text: error.message, time: nowLabel() },
       ]);
     } finally {
       setIsReplying(false);
