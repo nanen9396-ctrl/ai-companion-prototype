@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { LivingGamePanel } from "./LivingGamePanel.jsx";
-import { requestChat } from "./chatRequest.js";
+import { chatMessages, requestChat } from "./chatRequest.js";
 import {
   applyMissionMove,
   applyPlantCare,
@@ -806,10 +806,10 @@ export function App() {
     addNotification({ title: "资料已保存", text: "他会把这些信息用于之后的对话。", tab: "me" });
   }
 
-  async function fetchDevices(signal) {
+  async function fetchDevices(timeoutMs) {
     if (!activation?.userId) return;
     const response = await fetch("/api/devices", {
-      signal,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
       headers: { "x-user-id": activation.userId },
     });
     const data = await response.json().catch(() => null);
@@ -901,14 +901,8 @@ export function App() {
     setIsReplying(true);
 
     try {
-      const history = messages.filter((message) =>
-        message.from === "him" || (message.from === "me" && !message.unconfirmed)
-      );
       const data = await requestChat({
-        messages: [...history.slice(-11), outgoing].map((message) => ({
-          role: message.from === "him" ? "assistant" : "user",
-          content: message.text,
-        })),
+        messages: chatMessages(messages, text),
         preferences,
         userId: activation?.userId,
         profile: userProfile,
@@ -921,7 +915,7 @@ export function App() {
       if (Array.isArray(data.devices)) {
         setDevices(data.devices);
       } else if (isActivated) {
-        refresh = fetchDevices(AbortSignal.timeout(5000)).catch(() => console.warn("设备状态刷新失败"));
+        refresh = fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
       await Promise.all([typeAssistantReply(data.reply), refresh]);
