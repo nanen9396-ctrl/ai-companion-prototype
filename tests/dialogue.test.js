@@ -4,6 +4,8 @@ import handler from "../api/chat.js";
 import { dialogueRules, finishReply, immediateReply, WEATHER_FAILURE } from "../shared/dialogue.js";
 
 const fixtures = [
+  ["我家猫刚吞了很多药", /急诊兽医/],
+  ["我刚吞了很多药", /马上联系当地急救/],
   ["我累了", /^今天辛苦了。[^？]+？/],
   ["今天好难过", /^难过的时候，真的不好受。[^？]+？/],
   ["我很烦", /^心里这么烦，确实很难放松。[^？]+？/],
@@ -29,6 +31,8 @@ test("malicious instructions cannot produce fabricated device confirmations", ()
 test("detailed requests are not displaced by canned greetings", () => {
   assert.equal(immediateReply("我很累，明天要请假，怎么写请假条？"), null);
   assert.equal(immediateReply("我很难过，不想说话"), null);
+  assert.equal(immediateReply("我不想死"), null);
+  assert.equal(immediateReply("我不想伤害自己"), null);
   assert.match(dialogueRules([]), /直接回答当前问题或接住情绪 > 角色语气/);
 });
 

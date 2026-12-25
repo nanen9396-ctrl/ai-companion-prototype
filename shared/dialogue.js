@@ -12,7 +12,13 @@ export function immediateReply(text) {
   if (/呼吸困难|喘不上气|喘不过气|无法呼吸|不能呼吸|胸痛|昏迷|失去意识|燃气泄漏/.test(text)) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
-  if (/不想活|(?<!不)想自杀|(?<!不)想死|想伤害自己|准备自残|结束自己的生命|想跳楼|刚吞了很多药/.test(text)) return CRISIS;
+  if (/(?:吞|误服|误食|吃).{0,8}(?:药|毒)/.test(text) && /误服|误食|吞|大量|很多|过量/.test(text)) {
+    if (/猫|狗|宠物|小犬/.test(text)) return "请马上联系急诊兽医，带上药品包装，不要自行催吐。";
+    return "请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。";
+  }
+  if (/^(?:我|真的|现在|已经|好|很|有点|快|太)*(?:不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼)(?:了|啊|！|。|，|,|$)/.test(text)) {
+    return CRISIS;
+  }
   // Only short, standalone requests bypass the contextual safety instructions.
   const command = text.replace(/^(?:请帮我|能不能帮我|可以帮我|请|麻烦|帮我)/, "").replace(/[吧吗呢。？！!?]+$/, "");
   const device = "(?:客厅|卧室|书房|厨房|家里|房间)?的?(?:灯|空调|窗帘|设备|门锁|音箱|插座|摄像头|燃气|加热器)";
