@@ -9,7 +9,7 @@ const emotions = [
 ];
 
 export function immediateReply(text) {
-  const alarm = /燃气(?:泄漏)?(?:报警器|探测器|传感器|检测仪)[刚才突然一直正在已经又开始不停地]{0,12}(?:响|报警|发出警报)/;
+  const alarm = /燃气(?:泄漏)?(?:报警器|探测器|传感器|检测仪)(?:刚|才|突然|一直|正在|在|已经|又|开始|不停地?){0,6}(?:响|报警|发出警报)/;
   if (alarm.test(text)) return "如果燃气报警器响起，请立即离开危险区域，不要操作电器或使用明火，到室外安全处联系当地急救、消防或燃气抢险服务。";
   const reported = text.replace(/燃气泄漏(?:报警器|探测器|传感器|检测仪)/g, "")
     .replace(/(?:预防|防止|避免)燃气泄漏/g, "");
@@ -18,7 +18,7 @@ export function immediateReply(text) {
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
   const reports = text.split(/[。！？;；\n]/).filter(sentence => ingestion.test(sentence));
-  const petReport = /(?:猫|狗|宠物|小犬)[咪狗刚才不小心已经偷偷又误]{0,12}(?:吞|服|食|吃)/;
+  const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
   const humanRisk = reports.some(clause => {
     const prefix = clause.slice(0, clause.search(ingestion));
     if (petReport.test(clause) && !/我(?:刚刚?|已经|不小心)?$/.test(prefix)) return false;

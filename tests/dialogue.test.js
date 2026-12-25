@@ -3,6 +3,12 @@ import test from "node:test";
 import handler from "../api/chat.js";
 import { dialogueRules, finishReply, immediateReply, WEATHER_FAILURE } from "../shared/dialogue.js";
 
+test("negated events do not override symptoms or trigger pet guidance", () => {
+  assert.equal(immediateReply("燃气泄漏报警器不响"), null);
+  assert.match(immediateReply("燃气报警器不响，我呼吸困难"), /立即联系当地急救/);
+  assert.equal(immediateReply("我家狗不吃药"), null);
+});
+
 const fixtures = [
   ["朋友说没事，我想死", /你现在安全吗/],
   ["我刚吃了药，可能过量了", /中毒救助/],
