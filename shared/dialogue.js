@@ -18,7 +18,7 @@ function medicationReply(text) {
   const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|误服|误吞|误食|吃错/;
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
   const actualRisk = /(?:吞|吃|服)(?:下|了|掉|用){0,3}(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)|(?:吃药?|服用|用药)(?:得|了)?(?:过量|多了)|超过(?:了)?(?:医嘱|规定剂量)|(?:吞|误食|吃)(?:了)?毒/;
-  const continuation = /^(?:后来|然后|又|接着|再|我又|我后来)(?:又)?(?:吞|吃|服)|^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?[零一二两三四五六七八九十百千\d]/;
+  const continuation = /^(?:我)?(?:后来|然后|又|接着|再)(?:又)?(?:吞|吃|服)(?:下|掉|用|了){0,3}(?:药|[零一二两三四五六七八九十百千\d]+\s*[片粒颗])|^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?[零一二两三四五六七八九十百千\d]/;
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
   let humanAdvice = "";
   let overdose = false;
@@ -57,7 +57,7 @@ export function immediateReply(text) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
   const medication = medicationReply(text);
-  if (medication) return medication;
+  if (medication.startsWith(OVERDOSE)) return medication;
   const disclosure = /不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼/;
   const quoted = text.match(/(?:朋友|同学|家人|室友|同事|他|她)(?:刚刚?|跟我|对我|给我)?(?:说|发消息|发来|告诉我|写道)[：:，,\s]*(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|([^，,。！？\n”」"]+))/);
   const hasDisclosure = value => disclosure.test(value.replace(/(?:不|没)想(?!活)/g, ""));
@@ -69,6 +69,7 @@ export function immediateReply(text) {
     return CRISIS;
   }
   // Only short, standalone requests bypass the contextual safety instructions.
+  if (medication) return medication;
   const command = text.replace(/^(?:请帮我|能不能帮我|可以帮我|请|麻烦|帮我)/, "").replace(/[吧吗呢。？！!?]+$/, "");
   const device = "(?:客厅|卧室|书房|厨房|家里|房间)?的?(?:灯|空调|窗帘|设备|门锁|音箱|插座|摄像头|燃气|加热器)";
   const operation = "(?:开|关|打开|开启|关掉|关上|关闭|调节|控制|查看|查一下|读取)";
