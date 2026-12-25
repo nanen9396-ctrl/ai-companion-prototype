@@ -8,6 +8,19 @@ const emotions = [
   [/烦|焦虑|心慌/, "心里这么烦，确实很难放松。", "哪件事最让你挂心？"],
 ];
 
+function hasLargeDose(dose, continuation) {
+  // A count attached to the intake takes precedence over package metadata.
+  const pillCount = /[零一二两三四五六七八九十百千\d]+\s*(?:多|几)?\s*[片粒颗]/;
+  const direct = dose.match(pillCount);
+  const count = direct || continuation.trim().match(pillCount);
+  if (!count || !/[1-9]\d|[十百千]/.test(count[0])) return false;
+  const before = count.input.slice(0, count.index);
+  const after = count.input.slice(count.index + count[0].length);
+  if (!direct && !/^(?:我|一共|总共|大概|差不多|刚|吃|吞|服用|了|\s)*$/.test(before)) return false;
+  return !/盒|包装|规格|瓶装|每瓶|一瓶有/.test(before)
+    && !/^\s*(?:装|每|\/|一盒|一瓶|一板)/.test(after);
+}
+
 export function immediateReply(text) {
   const alarm = /燃气(?:泄漏)?(?:报警器|探测器|传感器|检测仪)(?:刚|才|突然|一直|正|在|已经|又|开始|不停地?){0,6}(?:响|报警|发出警报)/;
   if (alarm.test(text)) return "如果燃气报警器响起，请立即离开危险区域，不要操作电器或使用明火，到室外安全处联系当地急救、消防或燃气抢险服务。";
@@ -18,11 +31,7 @@ export function immediateReply(text) {
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
   const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
-  const largeDose = /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/;
-  const clauses = text.normalize("NFKC").replace(
-    /药,\s*((?:我|一共|总共|大概|差不多|刚|吃|吞|服用|了|有){0,8}[零一二两三四五六七八九十百千\d]+\s*(?:多|几)?\s*(?:片|粒|颗))/g,
-    "药$1",
-  ).split(/[。！？!?;\n,]/);
+  const clauses = text.normalize("NFKC").split(/[。！？!?;\n,]/);
   let petRisk = false;
   let humanRisk = false;
   for (const [index, clause] of clauses.entries()) {
@@ -34,7 +43,7 @@ export function immediateReply(text) {
     const dose = clause.slice(clause.search(ingestion));
     const continuation = clauses[index + 1] || "";
     if (/误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
-        || largeDose.test(dose)
+        || hasLargeDose(dose, continuation)
         || /^(?:我|可能|好像|已经|真的|不小心|吃|服用|用药|了){0,6}(?:过量|太多|多了)/.test(continuation)) {
       humanRisk = true;
     }

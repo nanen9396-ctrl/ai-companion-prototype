@@ -17,6 +17,13 @@ test("human and pet ingestion each get guidance in either order", () => {
   assert.equal(immediateReply("我刚吃了药，医生提醒不要过量"), null);
 });
 
+test("package quantities are not doses", () => {
+  assert.equal(immediateReply("我吃了一片药，一共20片装，饭后吃可以吗？"), null);
+  assert.equal(immediateReply("我吃了一片药，20片一盒"), null);
+  assert.equal(immediateReply("我吃了药，20片装"), null);
+  assert.equal(immediateReply("我吃了药，每盒20片"), null);
+});
+
 const fixtures = [
   ["我吃了安眠药，二十片", /中毒救助/],
   ["我吞了药，一共吃了20片", /中毒救助/],
