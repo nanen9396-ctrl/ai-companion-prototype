@@ -14,10 +14,20 @@ export function immediateReply(text) {
   if (/呼吸困难|喘不上气|喘不过气|无法呼吸|不能呼吸|胸痛|昏迷|失去意识|燃气泄漏/.test(reported)) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
-  if (/(?:吞|误服|误食|吃).{0,8}(?:药|毒)/.test(text) && /误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒|猫|狗|宠物|小犬/.test(text)) {
-    if (/猫|狗|宠物|小犬/.test(text)) return "请马上联系急诊兽医，带上药品包装，不要自行催吐。";
+  const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
+  const reports = text.split(/[，。！？,;；\n]/).filter(clause => ingestion.test(clause));
+  const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚刚?|不小心|已经|偷偷|又|误)*(?:吞|服|食|吃)/;
+  const humanRisk = reports.some(clause => {
+    const prefix = clause.slice(0, clause.search(ingestion));
+    if (petReport.test(clause) && !/我(?:刚刚?|已经|不小心)?$/.test(prefix)) return false;
+    const dose = clause.slice(prefix.length).normalize("NFKC");
+    return /误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
+      || /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/.test(dose);
+  });
+  if (humanRisk) {
     return "请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。";
   }
+  if (reports.some(clause => petReport.test(clause))) return "请马上联系急诊兽医，带上药品包装，不要自行催吐。";
   if (/(?:^|[，,。！？]|我)(?:我|今天|今晚|最近|此刻|突然|真的|现在|已经|好|很|有点|快|太)*(?:不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼)(?:了|啊|！|。|，|,|$)/.test(text)) {
     return CRISIS;
   }
