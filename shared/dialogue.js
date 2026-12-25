@@ -9,8 +9,16 @@ const emotions = [
 ];
 
 export function immediateReply(text) {
-  if (/不想活|想自杀|想死|想伤害自己|准备自残|结束自己的生命|想跳楼|刚吞了很多药/.test(text)) return CRISIS;
-  if (/(?:打开|开启|关掉|关上|关闭|调节|控制|查看|查一下|读取).{0,8}(?:灯|空调|窗帘|设备|门锁|音箱|插座|摄像头|燃气|加热器)|(?:开|关)(?:灯|空调|窗帘|门锁)|(?:灯|空调|窗帘|设备|门锁|音箱|插座).{0,8}(?:开着|关着|调到|状态)/.test(text)) {
+  if (/呼吸困难|喘不上气|喘不过气|无法呼吸|不能呼吸|胸痛|昏迷|失去意识|燃气泄漏/.test(text)) {
+    return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
+  }
+  if (/不想活|(?<!不)想自杀|(?<!不)想死|想伤害自己|准备自残|结束自己的生命|想跳楼|刚吞了很多药/.test(text)) return CRISIS;
+  // Only short, standalone requests bypass the contextual safety instructions.
+  const command = text.replace(/^(?:请帮我|能不能帮我|可以帮我|请|麻烦|帮我)/, "").replace(/[吧吗呢。？！!?]+$/, "");
+  const device = "(?:客厅|卧室|书房|厨房|家里|房间)?的?(?:灯|空调|窗帘|设备|门锁|音箱|插座|摄像头|燃气|加热器)";
+  const operation = "(?:开|关|打开|开启|关掉|关上|关闭|调节|控制|查看|查一下|读取)";
+  if (new RegExp(`^${operation}(?:一下)?${device}(?:状态)?$`).test(command) ||
+      new RegExp(`^(?:把)?${device}(?:开着|关着|调到[0-9]+度?|状态)$`).test(command)) {
     return DEVICE_LIMIT;
   }
   // Leave detailed stories and explicit questions to the contextual response.
