@@ -4,6 +4,7 @@ import handler from "../api/chat.js";
 import { dialogueRules, finishReply, immediateReply, WEATHER_FAILURE } from "../shared/dialogue.js";
 
 const fixtures = [
+  ["我家猫刚才吃了很多药", /急诊兽医/],
   ["如果燃气报警器响了怎么办？", /^如果/],
   ["朋友说：“我想死。”我该怎么帮她？", /对方.*急救/],
   ["燃气泄漏报警器刚响了", /室外安全处/],

@@ -18,7 +18,7 @@ export function immediateReply(text) {
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
   const reports = text.split(/[，。！？,;；\n]/).filter(clause => ingestion.test(clause));
-  const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚刚?|不小心|已经|偷偷|又|误)*(?:吞|服|食|吃)/;
+  const petReport = /(?:猫|狗|宠物|小犬)[咪狗刚才不小心已经偷偷又误]{0,12}(?:吞|服|食|吃)/;
   const humanRisk = reports.some(clause => {
     const prefix = clause.slice(0, clause.search(ingestion));
     if (petReport.test(clause) && !/我(?:刚刚?|已经|不小心)?$/.test(prefix)) return false;
