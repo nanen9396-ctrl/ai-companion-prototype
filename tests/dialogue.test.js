@@ -108,3 +108,19 @@ test("malformed upstream success cannot become an assistant message", async (t) 
   assert.equal(result.code, 500);
   assert.equal(result.data.reply, undefined);
 });
+
+test("all requested cities are reported in order, including a failed lookup", async (t) => {
+  const calls = ["上海", "杭州"].map((location) => ({
+    function: { name: "get_weather", arguments: JSON.stringify({ location }) },
+  }));
+  const mock = sandbox(t, async (url) => {
+    if (url.includes("lookup")) {
+      if (decodeURIComponent(url).includes("杭州")) return new Response("", { status: 502 });
+      return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
+    }
+    return Response.json({ code: "200", now: { text: "晴", temp: "12" } });
+  });
+  mock.mock.mockImplementationOnce(async () => Response.json({ choices: [{ message: { tool_calls: calls } }] }));
+  const result = await send("上海和杭州的天气分别如何？");
+  assert.equal(result.data.reply, "上海现在晴，气温 12°C。\n杭州：" + WEATHER_FAILURE);
+});

@@ -148,7 +148,7 @@ export default async function handler(req, res) {
     const userId = String(body.userId || req.headers?.["x-user-id"] || "").trim();
     const storedProfile = userId ? await getUserProfile(userId) : null;
     const profile = storedProfile || body.profile;
-    if (/天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热/.test(text) && !/心情|难过|累|烦/.test(text)) {
+    if (/天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热/.test(text) && !/心情|难过|累|烦|和|与|、|对比|比较|分别|哪个/.test(text)) {
       const reply = await getWeather(inferWeatherLocation(text, profile));
       return res.status(200).json({ reply });
     }
@@ -177,12 +177,22 @@ export default async function handler(req, res) {
       tool_choice: "auto",
     });
     const assistant = result?.choices?.[0]?.message;
-    const tool = assistant?.tool_calls?.[0]?.function || assistant?.function_call;
-    if (tool?.name === "get_weather") {
-      const args = parseToolArgs(tool.arguments);
-      return res.status(200).json({ reply: await getWeather(args?.location || profile?.location) });
+    const toolsRequested = assistant?.tool_calls?.length
+      ? assistant.tool_calls.map((call) => call.function)
+      : [assistant?.function_call].filter(Boolean);
+    if (toolsRequested.length > 4) {
+      return res.status(200).json({ reply: "一次最多能查四个地方，想先看哪几个城市？" });
     }
-    if (tool) return res.status(200).json({ reply: DEVICE_LIMIT });
+    if (toolsRequested.length) {
+      const results = await Promise.all(toolsRequested.map(async (tool) => {
+        if (tool?.name !== "get_weather") return DEVICE_LIMIT;
+        const args = parseToolArgs(tool.arguments);
+        const city = args?.location || profile?.location;
+        const result = await getWeather(city);
+        return result === WEATHER_FAILURE && city ? `${city}：${result}` : result;
+      }));
+      return res.status(200).json({ reply: results.join("\n") });
+    }
     return res.status(200).json({ reply: finishReply(assistant?.content, cleanMessages) });
   } catch {
     return res.status(500).json({ error: "对话服务暂时不可用" });
