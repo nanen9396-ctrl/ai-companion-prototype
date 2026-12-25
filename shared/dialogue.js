@@ -34,6 +34,10 @@ function medicationReply(text) {
         continue;
       }
       const hasIntake = intake.test(clause);
+      if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause) && !/可能|好像|不确定|不知道是不是/.test(clause)) {
+        overdose = true;
+        continue;
+      }
       if ((humanIntake || hasIntake) && (actualRisk.test(clause) || reported.test(clause))) {
         if (uncertain.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
