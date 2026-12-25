@@ -25,6 +25,9 @@ test("package quantities are not doses", () => {
 });
 
 const fixtures = [
+  ["我没忍住吞了一瓶药", /^请现在联系当地急救/],
+  ["我服药过量了", /^请现在联系当地急救/],
+  ["我刚吃了安眠药，真的过量了", /^请现在联系当地急救/],
   ["我误食了毒药，不知道该怎么办", /^请现在联系当地急救/],
   ["我不小心吞了毒药，不知道怎么办", /^请现在联系当地急救/],
   ["我吃了一片药，然后吃了早饭，我想死", /你现在安全吗/],
@@ -59,6 +62,7 @@ test("pill count alone, routine doses, label warnings and hypotheticals do not d
     assert.equal(immediateReply("我吃了" + count + "片药"), null);
   }
   assert.equal(immediateReply("我吃了一片药，说明书说超过医嘱有风险"), null);
+  assert.equal(immediateReply("我吃了一片药，然后吃了早饭"), null);
   assert.equal(immediateReply("如果我吃了整盒药会怎么样？"), null);
   assert.equal(immediateReply("我没有吞整盒药"), null);
   assert.match(dialogueRules([]), /不要按片数判断风险、提供剂量建议或保证安全/);
