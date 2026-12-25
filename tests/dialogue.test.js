@@ -18,6 +18,8 @@ test("human and pet ingestion each get guidance in either order", () => {
 });
 
 const fixtures = [
+  ["我吃了安眠药，二十片", /中毒救助/],
+  ["我吞了药，一共吃了20片", /中毒救助/],
   ["燃气泄漏报警器正不停地响", /室外安全处/],
   ["朋友说没事，我想死", /你现在安全吗/],
   ["我刚吃了药，可能过量了", /中毒救助/],

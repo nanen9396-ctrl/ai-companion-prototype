@@ -18,7 +18,11 @@ export function immediateReply(text) {
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
   const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
-  const clauses = text.normalize("NFKC").split(/[。！？!?;\n,]/);
+  const largeDose = /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/;
+  const clauses = text.normalize("NFKC").replace(
+    /药,\s*((?:我|一共|总共|大概|差不多|刚|吃|吞|服用|了|有){0,8}[零一二两三四五六七八九十百千\d]+\s*(?:多|几)?\s*(?:片|粒|颗))/g,
+    "药$1",
+  ).split(/[。！？!?;\n,]/);
   let petRisk = false;
   let humanRisk = false;
   for (const [index, clause] of clauses.entries()) {
@@ -30,7 +34,7 @@ export function immediateReply(text) {
     const dose = clause.slice(clause.search(ingestion));
     const continuation = clauses[index + 1] || "";
     if (/误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
-        || /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/.test(dose)
+        || largeDose.test(dose)
         || /^(?:我|可能|好像|已经|真的|不小心|吃|服用|用药|了){0,6}(?:过量|太多|多了)/.test(continuation)) {
       humanRisk = true;
     }
