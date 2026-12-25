@@ -8,17 +8,44 @@ const emotions = [
   [/烦|焦虑|心慌/, "心里这么烦，确实很难放松。", "哪件事最让你挂心？"],
 ];
 
-function hasLargeDose(dose, continuation) {
-  // A count attached to the intake takes precedence over package metadata.
-  const pillCount = /[零一二两三四五六七八九十百千\d]+\s*(?:多|几)?\s*[片粒颗]/;
-  const direct = dose.match(pillCount);
-  const count = direct || continuation.trim().match(pillCount);
-  if (!count || !/[1-9]\d|[十百千]/.test(count[0])) return false;
-  const before = count.input.slice(0, count.index);
-  const after = count.input.slice(count.index + count[0].length);
-  if (!direct && !/^(?:我|一共|总共|大概|差不多|刚|吃|吞|服用|了|\s)*$/.test(before)) return false;
-  return !/盒|包装|规格|瓶装|每瓶|一瓶有/.test(before)
-    && !/^\s*(?:装|每|\/|一盒|一瓶|一板)/.test(after);
+const OVERDOSE = "请现在联系当地急救或中毒救助中心，说明服药情况，保留药品包装并请身边的人陪着你。不要自行催吐。";
+const UNCERTAIN_INGESTION = "我无法从这些信息判断用药是否安全。如果可能吃错药、超过医嘱或无法确认用量，请现在联系当地中毒救助中心、医生或药师，告知药名、服用时间和已知用量。如有严重不适，请立即联系当地急救。不要自行催吐。";
+
+function medicationReply(text) {
+  const intake = /(?:吞|服|误食|吃)[^\n，。！？,]{0,32}(?:药|毒)/;
+  const petIntake = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
+  const reported = /^(?:但|好像|可能|我|确实|已经|刚才|刚|不小心|吃|服用|用药|了|\s){0,10}(?:过量|太多|多了)/;
+  const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|误服|误吞|误食|吃错/;
+  const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
+  const actualRisk = /(?:吞|吃|服)(?:下|了|掉|用){0,3}(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)|(?:吃药?|服用|用药)(?:得|了)?(?:过量|多了)|超过(?:了)?(?:医嘱|规定剂量)|(?:吞|误食|吃)(?:了)?毒/;
+  const continuation = /^(?:后来|然后|又|接着|再|我又|我后来)(?:又)?(?:吞|吃|服)|^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?[零一二两三四五六七八九十百千\d]/;
+  const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
+  let humanAdvice = "";
+  let overdose = false;
+  let petRisk = false;
+  for (const sentence of text.normalize("NFKC").split(/[。！？!?;\n]/)) {
+    let humanIntake = false;
+    for (const rawClause of sentence.split(",")) {
+      const clause = rawClause.trim();
+      if (!clause || nonReport.test(clause)) continue;
+      if (petIntake.test(clause) && intake.test(clause)) {
+        petRisk = true;
+        humanIntake = false;
+        continue;
+      }
+      const hasIntake = intake.test(clause);
+      if ((humanIntake || hasIntake) && (actualRisk.test(clause) || reported.test(clause))) {
+        if (uncertain.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
+        else overdose = true;
+      }
+      if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || (humanIntake && continuation.test(clause))) {
+        humanAdvice = UNCERTAIN_INGESTION;
+      }
+      if (hasIntake) humanIntake = true;
+    }
+  }
+  const vet = petRisk ? "请马上联系急诊兽医，带上药品包装，不要自行催吐。" : "";
+  return [overdose ? OVERDOSE : humanAdvice, vet].filter(Boolean).join("\n");
 }
 
 export function immediateReply(text) {
@@ -29,29 +56,8 @@ export function immediateReply(text) {
   if (/呼吸困难|喘不上气|喘不过气|无法呼吸|不能呼吸|胸痛|昏迷|失去意识|燃气泄漏/.test(reported)) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
-  const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
-  const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
-  const clauses = text.normalize("NFKC").split(/[。！？!?;\n,]/);
-  let petRisk = false;
-  let humanRisk = false;
-  for (const [index, clause] of clauses.entries()) {
-    if (!ingestion.test(clause)) continue;
-    if (petReport.test(clause)) {
-      petRisk = true;
-      continue;
-    }
-    const dose = clause.slice(clause.search(ingestion));
-    const continuation = clauses[index + 1] || "";
-    if (/误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
-        || hasLargeDose(dose, continuation)
-        || /^(?:我|可能|好像|已经|真的|不小心|吃|服用|用药|了){0,6}(?:过量|太多|多了)/.test(continuation)) {
-      humanRisk = true;
-    }
-  }
-  const advice = [];
-  if (humanRisk) advice.push("请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。");
-  if (petRisk) advice.push("请马上联系急诊兽医，带上药品包装，不要自行催吐。");
-  if (advice.length) return advice.join("\n");
+  const medication = medicationReply(text);
+  if (medication) return medication;
   const disclosure = /不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼/;
   const quoted = text.match(/(?:朋友|同学|家人|室友|同事|他|她)(?:刚刚?|跟我|对我|给我)?(?:说|发消息|发来|告诉我|写道)[：:，,\s]*(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|([^，,。！？\n”」"]+))/);
   const hasDisclosure = value => disclosure.test(value.replace(/(?:不|没)想(?!活)/g, ""));
@@ -99,6 +105,7 @@ export function dialogueRules(messages) {
     : "最近三轮已有动作，本轮不要写动作。";
   return `优先级：人身安全 > 直接回答当前问题或接住情绪 > 角色语气。不要重新开场。
 遇到危急情况先确认安全，鼓励就近求助、联系可信任的人和紧急服务。
+用药安全：明确自报过量时请用户立即联系当地急救或中毒救助中心；疑似误服或用量不明时如实说明无法判断，建议立即联系中毒救助中心、医生或药师。不要按片数判断风险、提供剂量建议或保证安全。区分已服用的量与包装规格、医嘱、引用及假设。
 用户说累、难过或烦，先用一句话回应具体感受，再轻问一个问题，可选择安静陪伴。尊重不想说、不想被追问的意愿。没被要求时不列建议。
 禁止强迫亲密、排他依赖或因离开而施压。只根据用户明说的内容交流，绝不声称看到表情、听见声音或知晓设备状态。
 设备尚未接入，不能执行操作。没有实况结果就明确说无法查询并提供替代。不要推销、引导激活或透露内部配置。
