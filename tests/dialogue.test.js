@@ -9,6 +9,14 @@ test("negated events do not override symptoms or trigger pet guidance", () => {
   assert.equal(immediateReply("我家狗不吃药"), null);
 });
 
+test("human and pet ingestion each get guidance in either order", () => {
+  for (const input of ["我吞了一瓶药，猫也吃了药", "狗吃了药，我吞了一瓶药"]) {
+    assert.match(immediateReply(input), /中毒救助.*\n.*急诊兽医/);
+  }
+  assert.equal(immediateReply("我吃了一片药，说明书说过量有危险"), null);
+  assert.equal(immediateReply("我刚吃了药，医生提醒不要过量"), null);
+});
+
 const fixtures = [
   ["朋友说没事，我想死", /你现在安全吗/],
   ["我刚吃了药，可能过量了", /中毒救助/],

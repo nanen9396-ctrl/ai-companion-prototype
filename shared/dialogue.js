@@ -17,19 +17,28 @@ export function immediateReply(text) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
-  const reports = text.split(/[。！？;；\n]/).filter(sentence => ingestion.test(sentence));
   const petReport = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
-  const humanRisk = reports.some(clause => {
-    const prefix = clause.slice(0, clause.search(ingestion));
-    if (petReport.test(clause) && !/我(?:刚刚?|已经|不小心)?$/.test(prefix)) return false;
-    const dose = clause.slice(prefix.length).normalize("NFKC");
-    return /误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
-      || /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/.test(dose);
-  });
-  if (humanRisk) {
-    return "请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。";
+  const clauses = text.normalize("NFKC").split(/[。！？!?;\n,]/);
+  let petRisk = false;
+  let humanRisk = false;
+  for (const [index, clause] of clauses.entries()) {
+    if (!ingestion.test(clause)) continue;
+    if (petReport.test(clause)) {
+      petRisk = true;
+      continue;
+    }
+    const dose = clause.slice(clause.search(ingestion));
+    const continuation = clauses[index + 1] || "";
+    if (/误服|误食|误吞|吃错|大量|很多|过量|一瓶|一把|毒/.test(clause)
+        || /(?:[1-9]\d+|[十百千])\s*(?:多|几)?\s*(?:片|粒|颗)/.test(dose)
+        || /^(?:我|可能|好像|已经|真的|不小心|吃|服用|用药|了){0,6}(?:过量|太多|多了)/.test(continuation)) {
+      humanRisk = true;
+    }
   }
-  if (reports.some(clause => petReport.test(clause))) return "请马上联系急诊兽医，带上药品包装，不要自行催吐。";
+  const advice = [];
+  if (humanRisk) advice.push("请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。");
+  if (petRisk) advice.push("请马上联系急诊兽医，带上药品包装，不要自行催吐。");
+  if (advice.length) return advice.join("\n");
   const disclosure = /不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼/;
   const quoted = text.match(/(?:朋友|同学|家人|室友|同事|他|她)(?:刚刚?|跟我|对我|给我)?(?:说|发消息|发来|告诉我|写道)[：:，,\s]*(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|([^，,。！？\n”」"]+))/);
   const hasDisclosure = value => disclosure.test(value.replace(/(?:不|没)想(?!活)/g, ""));
