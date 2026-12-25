@@ -1,3 +1,4 @@
+import { normalizeMessages } from "../shared/conversation.js";
 import { executeDeviceControl, listDevices } from "./models/device.js";
 import { getUserProfile } from "./models/user.js";
 
@@ -322,13 +323,8 @@ export default async function handler(req, res) {
     const preferencePrompt = Array.isArray(body.preferences)
       ? body.preferences.map((key) => PREFERENCE_PROMPTS[key]).filter(Boolean).join("\n")
       : "";
-    const cleanMessages = messages
-      .slice(-14)
-      .map((message) => ({
-        role: message.role === "assistant" ? "assistant" : "user",
-        content: String(message.content || "").slice(0, 1600),
-      }))
-      .filter((message) => message.content.trim());
+    const cleanMessages = normalizeMessages(messages);
+    if (!cleanMessages.length) return res.status(400).json({ error: "请输入有效消息" });
 
     const baseMessages = [
       {
