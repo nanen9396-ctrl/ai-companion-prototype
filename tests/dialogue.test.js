@@ -68,6 +68,16 @@ test("pill count alone, routine doses, label warnings and hypotheticals do not d
   assert.match(dialogueRules([]), /不要按片数判断风险、提供剂量建议或保证安全/);
 });
 
+test("uncertainty, concurrent crises and hypothetical questions keep appropriate guidance", () => {
+  assert.match(immediateReply("我吃错药了，我想死"), /你现在安全吗.*\n.*中毒救助/s);
+  assert.match(immediateReply("我家猫吃了药，我想死"), /你现在安全吗.*\n.*急诊兽医/s);
+  assert.match(immediateReply("我吃了药，后来又吞了几片"), /无法从这些信息判断/);
+  assert.match(immediateReply("我不知道自己有没有吃毒药"), /无法从这些信息判断/);
+  assert.match(immediateReply("我今天是不是服药过量了？"), /无法从这些信息判断/);
+  assert.match(immediateReply("我吃了药，真的过量了吗？"), /无法从这些信息判断/);
+  assert.equal(immediateReply("我没忍住问了医生吃一瓶药会怎么样"), null);
+});
+
 for (const [input, expected] of fixtures) {
   test(input, () => {
     const reply = immediateReply(input);
