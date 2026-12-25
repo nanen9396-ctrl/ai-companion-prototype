@@ -16,7 +16,7 @@ export function immediateReply(text) {
     if (/猫|狗|宠物|小犬/.test(text)) return "请马上联系急诊兽医，带上药品包装，不要自行催吐。";
     return "请马上联系当地急救或中毒救助中心，保留包装，请身边的人陪着你，不要自行催吐。";
   }
-  if (/^(?:我|真的|现在|已经|好|很|有点|快|太)*(?:不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼)(?:了|啊|！|。|，|,|$)/.test(text)) {
+  if (/(?:^|[，,。！？]|我)(?:我|今天|今晚|最近|此刻|突然|真的|现在|已经|好|很|有点|快|太)*(?:不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼)(?:了|啊|！|。|，|,|$)/.test(text)) {
     return CRISIS;
   }
   // Only short, standalone requests bypass the contextual safety instructions.
