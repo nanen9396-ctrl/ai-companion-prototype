@@ -9,7 +9,9 @@ const emotions = [
 ];
 
 export function immediateReply(text) {
-  const reported = text.replace(/燃气泄漏(?:报警器|探测器|传感器|检测仪)(?!响|在响|报警)/g, "")
+  const alarm = /燃气(?:泄漏)?(?:报警器|探测器|传感器|检测仪)(?:刚刚?|突然|一直|正在|在|已经|又|开始|不停地?)*(?:响|报警|发出警报)/;
+  if (alarm.test(text)) return "请立即离开危险区域，不要操作电器或使用明火，到室外安全处联系当地急救、消防或燃气抢险服务。";
+  const reported = text.replace(/燃气泄漏(?:报警器|探测器|传感器|检测仪)/g, "")
     .replace(/(?:预防|防止|避免)燃气泄漏/g, "");
   if (/呼吸困难|喘不上气|喘不过气|无法呼吸|不能呼吸|胸痛|昏迷|失去意识|燃气泄漏/.test(reported)) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
