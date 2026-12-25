@@ -52,6 +52,8 @@ test("at most one marked action per four turns without stripping ordinary parent
     messages.push({ role: "assistant", content });
   }
   assert.deepEqual(actions, [1, 5, 9]);
+  assert.equal(finishReply("我在。（颔首）（抿唇）", []), "我在。（颔首）");
+  assert.equal(finishReply("我在。（颔首）（抿唇）", messages), "我在。");
   assert.equal(finishReply("周五（下午）", messages), "周五（下午）");
 });
 

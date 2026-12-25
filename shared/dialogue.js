@@ -40,11 +40,14 @@ export function immediateReply(text) {
 
 // The prompt reserves full-width parentheses for stage directions.
 const direction = /(?:（[^（）\n]{1,100}）|\([^()\n]{1,100}\)|(?<!\*)\*[^*\n]{1,100}\*(?!\*))/gu;
-const actionVerb = /点头|摇头|递|笑|叹|坐|拍|握|靠|抱|抬|低头|看向|轻声|温柔|眨眼|摸|安静|陪|走|望|说|伸手|转身|停顿|皱眉/;
+function isDirection(part) {
+  // Reserve marked prose for gestures, except common time and numeric annotations.
+  return !/^(?:上午|下午|中午|晚上|早上|[0-9.:分时年月日 -]+)$/.test(part.slice(1, -1).trim());
+}
 
 export function allowDirection(messages) {
   return !messages.filter((item) => item.role === "assistant").slice(-3)
-    .some((item) => (item.content.match(direction) || []).some((part) => actionVerb.test(part)));
+    .some((item) => (item.content.match(direction) || []).some(isDirection));
 }
 
 export function dialogueRules(messages) {
@@ -64,7 +67,7 @@ export function finishReply(content, messages) {
   if (typeof content !== "string" || !content.trim()) throw new Error("Invalid reply");
   let available = allowDirection(messages);
   const reply = content.replace(direction, (action) => {
-    if (!actionVerb.test(action)) return action;
+    if (!isDirection(action)) return action;
     if (!available) return "";
     available = false;
     return action;
