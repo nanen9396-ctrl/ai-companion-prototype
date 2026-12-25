@@ -17,7 +17,7 @@ export function immediateReply(text) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
   const ingestion = /(?:吞|服|误食|吃)[^，。！？,]{0,16}(?:药|毒)/;
-  const reports = text.split(/[，。！？,;；\n]/).filter(clause => ingestion.test(clause));
+  const reports = text.split(/[。！？;；\n]/).filter(sentence => ingestion.test(sentence));
   const petReport = /(?:猫|狗|宠物|小犬)[咪狗刚才不小心已经偷偷又误]{0,12}(?:吞|服|食|吃)/;
   const humanRisk = reports.some(clause => {
     const prefix = clause.slice(0, clause.search(ingestion));
