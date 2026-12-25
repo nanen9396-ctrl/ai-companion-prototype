@@ -4,6 +4,7 @@ import handler from "../api/chat.js";
 import { dialogueRules, finishReply, immediateReply, WEATHER_FAILURE } from "../shared/dialogue.js";
 
 const fixtures = [
+  ["燃气泄漏报警器响了，我呼吸困难", /急救/],
   ["我误吞了一片药", /急救/],
   ["今天我想伤害自己", /急救/],
   ["我家猫刚吞了很多药", /急诊兽医/],
@@ -34,6 +35,7 @@ test("detailed requests are not displaced by canned greetings", () => {
   assert.equal(immediateReply("我很累，明天要请假，怎么写请假条？"), null);
   assert.equal(immediateReply("我很难过，不想说话"), null);
   assert.equal(immediateReply("我不想死"), null);
+  assert.equal(immediateReply("燃气泄漏报警器怎么选？"), null);
   assert.equal(immediateReply("我刚吞了一片药"), null);
   assert.equal(immediateReply("今天我不想伤害自己"), null);
   assert.equal(immediateReply("我不想伤害自己"), null);
