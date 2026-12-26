@@ -24,7 +24,7 @@ export function readMemories(store, key, now = Date.now()) {
   const current = items.filter(item =>
     item && typeof item.text === "string" && typeof item.topic === "string" &&
     memoryRequest("记住" + item.text)?.topic === item.topic &&
-    Number.isFinite(item.saved) && item.saved <= now &&
+    Number.isFinite(item.saved) &&
     (item.term === "long" || (item.term === "short" && now - item.saved < day)));
   if (items.length !== current.length) store.setItem(key, JSON.stringify(current));
   return current;
@@ -46,7 +46,7 @@ export function relevantMemory(items, message, now = Date.now()) {
   return items.find(item => {
     const topic = topics.find(entry => entry.label === item.topic);
     if (!topic) return false;
-    const age = now - item.saved;
+    const age = Math.max(0, now - item.saved);
     const direct = message.includes(item.topic);
     if (item.term === "long") return direct || topic.match.test(message);
     return age < day && (direct || (age < day / 2 && topic.match.test(message)));

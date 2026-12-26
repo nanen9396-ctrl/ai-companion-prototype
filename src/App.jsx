@@ -434,8 +434,14 @@ function Companion({ scope, account, onActivate }) {
   }, [messages]);
 
   useEffect(() => {
-    localStorage.setItem(storageKeys.memories, JSON.stringify(memoryItems.slice(0, 30)));
-  }, [memoryItems]);
+    function syncHistory(event) {
+      if (event.key === storageKeys.memories) {
+        setMemoryItems(loadStoredValue(storageKeys.memories, []));
+      }
+    }
+    window.addEventListener("storage", syncHistory);
+    return () => window.removeEventListener("storage", syncHistory);
+  }, [storageKeys.memories]);
 
   useEffect(() => {
     localStorage.setItem(storageKeys.notifications, JSON.stringify(notifications.slice(0, 30)));
@@ -517,8 +523,18 @@ function Companion({ scope, account, onActivate }) {
     }
   }
 
+  function updateHistory(transform) {
+    try {
+      const next = transform(loadStoredValue(storageKeys.memories, [])).slice(0, 30);
+      localStorage.setItem(storageKeys.memories, JSON.stringify(next));
+      setMemoryItems(next);
+    } catch {
+      setNotice("本地存储不可用，操作未完成。");
+    }
+  }
+
   function addTimelineMemory(text) {
-    setMemoryItems((current) => [{ date: `刚刚 ${nowLabel()}`, text }, ...current].slice(0, 12));
+    updateHistory(current => [{ id: crypto.randomUUID(), date: `刚刚 ${nowLabel()}`, text }, ...current]);
   }
 
   function refreshLivingMissions(roomId = livingGame.activeRoom) {
@@ -1138,12 +1154,12 @@ function Companion({ scope, account, onActivate }) {
             {notice && <p role="status">{notice}</p>}
             <h3>活动与历史记录</h3>
             <ol>
-              {memoryItems.map((item, index) => (
+              {memoryItems.map((item) => (
                 <li key={`${item.date}-${item.text}`}>
                   <span className="timeline-dot" />
                   <time>{item.date}</time>
                   <p>{item.text}</p>
-                  <button className="link-button" onClick={() => setMemoryItems(items => items.filter((_, i) => i !== index))}>删除记录</button>
+                  <button className="link-button" onClick={() => updateHistory(items => items.filter(other => item.id ? other.id !== item.id : other.date !== item.date || other.text !== item.text))}>删除记录</button>
                 </li>
               ))}
             </ol>

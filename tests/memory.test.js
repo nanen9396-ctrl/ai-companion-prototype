@@ -26,3 +26,11 @@ test("memory is scoped, decays, expires and can be removed", () => {
   changeMemory(store, "A", blue);
   assert.deepEqual(readMemories(store, "A"), []);
 });
+
+test("long and short preferences survive a backwards clock correction", () => {
+  let value;
+  const store = { getItem: () => value, setItem(_key, next) { value = next; } };
+  changeMemory(store, "A", memoryRequest("记住我喜欢绿茶"), "short", 200);
+  changeMemory(store, "A", memoryRequest("记住我喜欢蓝色"), "long", 201);
+  assert.equal(readMemories(store, "A", 100).length, 2);
+});
