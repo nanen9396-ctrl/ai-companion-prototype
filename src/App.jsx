@@ -3,6 +3,7 @@ import { feedbackChoices, rateReply } from "../shared/feedback.js";
 import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
 import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
 import { albumExport } from "../shared/album.js";
+import { stories, storyChoice, storyScene } from "../shared/stories.js";
 import { immediateReply } from "../shared/dialogue.js";
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -340,7 +341,7 @@ function Companion({ scope, account, onActivate }) {
   });
   const [recordView, setRecordView] = useState(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    return view === "memory" ? "memory" : "schedule";
+    return ["memory", "story"].includes(view) ? view : "schedule";
   });
   const [activationCode, setActivationCode] = useState("");
   const redeemedCode = activation?.code || "";
@@ -439,6 +440,7 @@ function Companion({ scope, account, onActivate }) {
 
   const [confirmed, setConfirmed] = useState([]);
   const [albumOpen, setAlbumOpen] = useState(false);
+  const [story, setStory] = useState(null);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState([]);
@@ -1294,9 +1296,30 @@ function Companion({ scope, account, onActivate }) {
           >
             记忆时间线
           </button>
+          <button className={recordView === "story" ? "active" : ""} type="button" onClick={() => setRecordView("story")}>分支故事</button>
         </div>
 
         <div className={`content-grid record-${recordView}`}>
+          {recordView === "story" && (
+            <section className="surface story-panel" aria-label="虚构分支故事">
+              <h2>南屿的虚构故事</h2>
+              <p>以下为固定原创 AI 虚构情境，可随时退出或重新开始。选择只影响本地故事结局。</p>
+              {!story && Object.entries(stories).map(([id, script]) => (
+                <button key={id} type="button" onClick={() => setStory({ id, step: 0, choices: [] })}>{script.title}</button>
+              ))}
+              {story && (
+                <div className="story-scene">
+                  <h3>{stories[story.id].title}</h3>
+                  <p>{storyScene(story).text}</p>
+                  {storyScene(story).choices.map((choice, index) => (
+                    <button type="button" key={choice} onClick={() => setStory(current => storyChoice(current, index))}>{choice}</button>
+                  ))}
+                  <button type="button" onClick={() => setStory({ id: story.id, step: 0, choices: [] })}>重新开始</button>
+                  <button type="button" onClick={() => setStory(null)}>退出故事</button>
+                </div>
+              )}
+            </section>
+          )}
           <section className="surface memory" aria-labelledby="memory-title">
             <div className="section-heading">
               <div>

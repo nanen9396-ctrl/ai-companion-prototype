@@ -2,6 +2,12 @@
 .album-list { display: grid; gap: 12px; margin: 12px 0 20px; }
 .album-list article { padding: 14px; border: 1px solid #e8dce3; border-radius: 12px; }
 .album-list time { display: block; }
+.record-switch { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tab-record .record-story .memory, .tab-record .record-story .schedule { display: none; }
+.story-panel { display: grid; gap: 12px; }
+.story-panel p { line-height: 1.8; }
+.story-panel button { border: 1px solid #dfcdd8; border-radius: 12px; padding: 10px 14px; color: #473b50; background: #fff9fc; text-align: left; cursor: pointer; }
+.story-scene { display: grid; gap: 12px; }
 :root {
   font-family:
     Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
