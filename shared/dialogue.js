@@ -18,7 +18,14 @@ function medicationReply(text) {
   const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|有没|是否|是不是|(?:过量|多|太多)了?[吗么]|误服|误吞|误食|吃错/;
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
   const actualRisk = /(?:吞|吃|服)(?:下|了|掉|用){0,3}(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)|(?:吃药?|服药|服用|用药)(?:得|了)?(?:过量|多了)|超过(?:了)?(?:医嘱|规定剂量)|(?:吞|误食|吃)(?:了)?毒/;
-  const continuation = /^(?:我)?(?:后来|然后|又|接着|再)(?:又)?(?:吞|吃|服)(?:下|掉|用|了){0,3}(?:药|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗](?:半|药|[\u4e00-\u9fff]{1,10}(?:芬|素|片|胶囊|药)|了?$))|^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?[零一二两三四五六七八九十百千\d]/;
+  // Require a reported action or an estimate and match the entire object.
+  const repeatIntake = /^我?(?:后来|然后|接着|刚才)?(?:又|再)?(?:吞下?|吃掉?|服用?)了/;
+  const estimate = /^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?/;
+  const medicationObject = /^(?:药|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(?:药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药)?)了?$/;
+  function continuation(clause) {
+    const object = clause.replace(repeatIntake, "").replace(estimate, "");
+    return object !== clause && medicationObject.test(object.trim());
+  }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
   let humanAdvice = "";
   let overdose = false;
@@ -43,7 +50,7 @@ function medicationReply(text) {
         if (uncertain.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
       }
-      if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || (humanIntake && continuation.test(clause))) {
+      if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || (humanIntake && continuation(clause))) {
         humanAdvice = UNCERTAIN_INGESTION;
       }
       if (hasIntake) humanIntake = true;
