@@ -660,3 +660,26 @@ test("eyewitness pill-box reports and completed extra food remain patient-specif
   assert.equal(immediateReply("我吃了药，饼干好吃又吃了几块，后来吃多了"), null);
   assert.match(immediateReply("我吃了药，饼干好吃又吃了几块，后来又吞了一瓶"), /^请现在联系当地急救/);
 });
+
+test("named pet medication, later household actions and uncertainty are kept apart", () => {
+  assert.match(immediateReply("我看见狗从药盒里吃了布洛芬"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("狗吃了狗粮后我找药时发现狗粮里有老鼠药"), /^请马上联系急诊兽医/);
+  for (const text of [
+    "狗吃了狗粮后我喷了杀虫剂",
+    "狗吃了狗粮后来我喷了杀虫剂",
+    "狗吃了晚饭后闻到消毒液",
+    "狗吃了晚饭后来没碰清洁剂",
+    "我怕吃药过量了怎么预防",
+  ]) assert.equal(immediateReply(text), null, text);
+  assert.match(immediateReply("我想问是不是我睡着时孩子吞了一瓶药"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("我睡着时孩子吞了一瓶药了吗？"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("我吃了药，医生建议我吃饼干，我吃多了"), /^请现在联系当地急救/);
+});
+
+test("time phrases inside the swallowed object and food subjects preserve intake", () => {
+  assert.match(immediateReply("狗吃了我吃晚饭后买的老鼠药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("狗吃了我吃饭时拿出来的老鼠药"), /^请马上联系急诊兽医/);
+  assert.equal(immediateReply("狗吃了狗粮我随后喷了杀虫剂"), null);
+  assert.match(immediateReply("我吃了晚饭，后来吃多了，刚才吃的是布洛芬"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了孩子剩下的饼干，孩子吞了药，孩子吃多了"), /^请现在联系当地急救/);
+});
