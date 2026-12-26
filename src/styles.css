@@ -3038,3 +3038,77 @@ button {
   border: 1px solid #dfcdd8;
 }
 .journal button:disabled { opacity: .5; }
+
+.companion-bar {
+  position: absolute;
+  inset: 36px 18px auto;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.companion-bar label, .companion-bar button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 14px;
+  color: white;
+  font-size: 13px;
+  border-radius: 24px;
+  background: rgb(28 20 38 / 70%);
+  border: 1px solid rgb(255 255 255 / 35%);
+  backdrop-filter: blur(12px);
+}
+.companion-bar select {
+  font-size: 16px;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  min-height: 40px;
+}
+.companion-bar option { color: var(--ink); background: white; }
+
+.model-stage.backdrop-day {
+  background: url("/assets/living-house-day.png") left top / 300% 200%;
+}
+.model-stage.backdrop-night {
+  background: url("/assets/living-kitchen.png") center / cover;
+}
+.model-stage:is(.backdrop-day, .backdrop-night) img {
+  inset: 13% 14% 0;
+  width: 72%;
+  height: 87%;
+  border-radius: 50% 50% 0 0 / 28% 28% 0 0;
+  border: 1px solid rgb(255 240 218 / 60%);
+  box-shadow: 0 8px 36px rgb(24 16 36 / 42%);
+}
+.styling-panel {
+  position: absolute;
+  inset: auto 14px 40px;
+  z-index: 4;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgb(255 250 248 / 96%);
+  box-shadow: 0 12px 36px rgb(24 16 36 / 20%);
+  font-size: 14px;
+}
+.styling-panel p { margin: 5px 0 12px; color: #65546a; }
+.styling-panel div { display: flex; gap: 6px; flex-wrap: wrap; }
+.styling-panel div + div { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.styling-panel button {
+  background: #f2eaf3;
+  color: #563f65;
+  font-size: 13px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 12px;
+  min-height: 40px;
+}
+.styling-panel button[aria-pressed="true"], .styling-panel div:last-child button:last-child {
+  background: var(--teal-deep);
+  color: white;
+}
+.styling-panel div:last-child { justify-content: space-between; }

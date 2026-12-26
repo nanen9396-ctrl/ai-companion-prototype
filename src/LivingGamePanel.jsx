@@ -84,6 +84,7 @@ function itemActionLabel(item, active) {
 }
 
 export function LivingGamePanel({
+  companionName,
   mission,
   visibleMissions,
   livingGame,
@@ -180,7 +181,7 @@ export function LivingGamePanel({
           </header>
 
           <span className="house-character-shadow" aria-hidden="true" />
-          <img className="house-character" src={characterSrc} alt={`夏萧因在${activeRoom.label}中`} />
+          <img className="house-character" src={characterSrc} alt={`${companionName}在${activeRoom.label}中`} />
 
           {showGift && (
             <div className={`house-gift-layer gift-${giftItem.id}`} aria-label={`${giftItem.name}已放入小屋`}>

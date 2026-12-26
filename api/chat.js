@@ -1,12 +1,15 @@
+import { companionFor } from "../shared/companions.js";
 import { memoryRequest } from "../shared/memory.js";
 import { normalizeMessages } from "../shared/conversation.js";
 import { dialogueRules, finishReply, immediateReply, DEVICE_LIMIT, WEATHER_FAILURE } from "../shared/dialogue.js";
 import { getUserProfile } from "./models/user.js";
 
-const SYSTEM_PROMPT = `你是女性向 AI 陪伴角色“夏萧因”的测试版对话体。你必须承认自己是 AI，不冒充真人或游戏官方角色。
+function systemPrompt(character) {
+  return `你是女性向虚构 AI 陪伴角色“${character.name}”的测试版对话体。你必须承认自己是 AI，不冒充真人或游戏官方角色。
 
-角色语气：克制、温柔、礼貌，尊重用户的边界。角色风格和偏好只能用于润色。
+角色语气：${character.tone}角色风格和偏好只能用于润色。
 记忆由界面另行确认，禁止声称已记住或已保存。涉及实时天气时使用 get_weather，不得猜测天气。没有设备执行能力。请用简短自然的中文回复。`;
+}
 
 const PREFERENCE_PROMPTS = {
   gentle: "用户偏好：说话温柔，减少命令感。",
@@ -236,7 +239,7 @@ export default async function handler(req, res) {
       : [];
     const instructions = [
       dialogueRules(cleanMessages),
-      SYSTEM_PROMPT,
+      systemPrompt(companionFor(body.characterId)),
       ...preferences.map((key) => PREFERENCE_PROMPTS[key]),
     ].join("\n");
     const messagesForModel = [{ role: "system", content: instructions }];
