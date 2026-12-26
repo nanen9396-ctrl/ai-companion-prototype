@@ -329,6 +329,8 @@ export function App() {
 
 function CompanionPicker({ accountScope, ...props }) {
   const key = "ai-companion.character:" + accountScope;
+  const [tasks, setTasks] = useState(initialTasks);
+  const transcripts = useRef(new Map());
   const [character, setCharacter] = useState(() => companionFor(loadStoredValue(key, null, sessionStorage)));
   function switchCharacter(id) {
     const next = companionFor(id);
@@ -339,22 +341,26 @@ function CompanionPicker({ accountScope, ...props }) {
     }
     setCharacter(next);
   }
-  return <Companion key={character.id} {...props} character={character} onSwitch={switchCharacter}
-    scope={companionScope(accountScope, character.id)} />;
+  return (
+    <Companion key={character.id} {...props} character={character} onSwitch={switchCharacter}
+      accountScope={accountScope} scope={companionScope(accountScope, character.id)}
+      transcripts={transcripts.current} tasks={tasks} setTasks={setTasks} />
+  );
 }
 
-function Companion({ scope, character, onSwitch, account, onActivate }) {
+function Companion({ scope, accountScope, character, onSwitch, account, onActivate, tasks, setTasks, transcripts }) {
   const companionName = character.name;
   const isNanyu = character.id === "nanyu";
   const { activation } = account;
   const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const storageKeys = useMemo(() => {
     const keys = { ...baseKeys };
-    for (const name of ["messages", "memories", "preferences", "userProfile", "notifications"]) {
+    for (const name of ["messages", "memories", "preferences", "notifications"]) {
       keys[name] += `:${scope}`;
     }
+    keys.userProfile += `:${accountScope}`;
     if (!isNanyu) {
-      for (const name of ["appearance", "modelTone", "livingGame", "notifiedTasks"]) {
+      for (const name of ["appearance", "modelTone", "livingGame"]) {
         keys[name] += `:${scope}`;
       }
     }
@@ -363,12 +369,11 @@ function Companion({ scope, character, onSwitch, account, onActivate }) {
       keys.memories += ":mock";
     }
     return keys;
-  }, [scope, mockLimit, isNanyu]);
+  }, [scope, accountScope, mockLimit, isNanyu]);
   const pending = useRef(null);
   const [partial, setPartial] = useState("");
   useEffect(() => () => pending.current?.abort(), []);
   const [mood, setMood] = useState(3);
-  const [tasks, setTasks] = useState(initialTasks);
   const [activeScene, setActiveScene] = useState(null);
   const [pendingScene, setPendingScene] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
@@ -386,7 +391,7 @@ function Companion({ scope, character, onSwitch, account, onActivate }) {
   const [newTaskTime, setNewTaskTime] = useState("20:00");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskNote, setNewTaskNote] = useState("");
-  const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, isNanyu ? initialMessages : [], sessionStorage));
+  const [messages, setMessages] = useState(() => transcripts.get(storageKeys.messages) ?? loadStoredValue(storageKeys.messages, isNanyu ? initialMessages : [], sessionStorage));
   const memoryStore = !activation?.userId ? sessionStorage : localStorage;
   const feedbackKey = "ai-companion.feedback:" + scope;
   const [feedback, setFeedback] = useState(() => loadStoredValue(feedbackKey, {}, memoryStore));
@@ -606,8 +611,9 @@ function Companion({ scope, character, onSwitch, account, onActivate }) {
     .filter(Boolean);
 
   useEffect(() => {
+    transcripts.set(storageKeys.messages, messages);
     sessionStorage.setItem(storageKeys.messages, JSON.stringify(messages.slice(-80)));
-  }, [messages]);
+  }, [messages, storageKeys.messages, transcripts]);
 
   useEffect(() => {
     function syncHistory(event) {
@@ -1030,7 +1036,9 @@ function Companion({ scope, character, onSwitch, account, onActivate }) {
       addNotification({ title: "资料保存失败", text: data?.error || "请稍后再试", tab: "me" });
       return;
     }
-    setUserProfile(data.profile || profile);
+    const savedProfile = data.profile || profile;
+    setUserProfile(savedProfile);
+    onActivate({ ...account, profile: savedProfile, needsProfile: false });
     setShowProfileSetup(false);
     addNotification({ title: "资料已保存", text: "他会把这些信息用于之后的对话。", tab: "me" });
   }
