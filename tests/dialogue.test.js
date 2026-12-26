@@ -559,3 +559,12 @@ test("joined reports, human aliases and completed prevention keep the correct pa
   }
   assert.match(immediateReply("我没告诉人狗吞了毒饵"), /^请马上联系急诊兽医/);
 });
+
+test("packaging denial and medication mixed with meals stay attached to the right exposure", () => {
+  assert.match(immediateReply("我吞了一瓶药刚才没找到药盒"), /^请现在联系当地急救/);
+  for (const text of ["狗吃了面包里的毒饵", "狗吃了混在面包里的药"]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+  assert.equal(immediateReply("我阻止了狗吃药"), null);
+  assert.equal(immediateReply("狗吃了很多面包"), null);
+});
