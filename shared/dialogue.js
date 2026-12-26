@@ -21,12 +21,18 @@ function medicationReply(text) {
   // Require a reported action or an estimate and match the entire object.
   const repeatIntake = /^我?(?:(?:后来|然后|接着)(?:又|再)?|(?:刚才|刚刚|刚)?(?:又|再))(?:吞下?|吃掉?|服用?)/;
   const estimate = /^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?/;
-  const medicationObject = /^(?:(药)|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药|[一-鿿]{2,12}(?:胍片|胶囊|缓释片|分散片|肠溶片))?)(?:左右|上下|了)?$/;
+  const medicationObject = /^(?:(药)|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药|头孢|[一-鿿]{2,12}(?:胍片|胶囊|缓释片|分散片|肠溶片))?)(?:左右|上下|了)?$/;
   const completedConsumption = /^我?(?:后来|然后|接着|刚才|刚刚|刚|早[餐上]|午餐|晚[餐上]|中午|又|再){0,4}(?:吃(?:了|过(?!量)|完)|吞(?:了|下了?)|服(?:用)?了)/;
   const amountOnly = /^(?:整[盒瓶板包]|一[瓶把](?:半|多)?|(?:很多|大量|太多)[片粒颗]?)(?:下去|了)?$/;
   const exceededPrescription = /超过(?:了)?(?:医嘱|规定剂量)/;
+  const denial = /(?:并未|未|没有|没)超过(?:了)?(?:医嘱|规定剂量)/g;
+  const doseQuestion = /(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过|超过(?:了)?(?:医嘱|规定剂量)了?[吗么]/;
+  // A separate question or contradictory report cannot retract an earlier disclosure.
+  const clauseBoundary = /,|(?:但是?|可是)(?=(?:我|刚|后来|没|并未|不|又))|(?<=[药了])(?=(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过)|(?<=过量|过量了)(?=我?(?:不知道|不确定|是否|是不是|要不要|需要|该不该|该)[^,]{0,8}(?:医生|药师))/;
   const medicationExcess = /(?:吃药|服药|用药)(?:得|了)?(?:过量|多了)/;
-  const explicitHuman = /^(?:后来|然后|接着|刚才|刚刚|刚|今天|今晚|现在){0,3}(?:我(?:家)?(?:孩子|小孩|儿子|女儿)?|孩子|小孩|大人|儿子|女儿|他|她)/;
+  const subjectPrefix = /^(?:后来|然后|接着|刚才|刚刚|刚|今天|今晚|现在){0,3}/;
+  const explicitHuman = /^(?:我|孩子|小孩|大人|儿子|女儿|他|她)/;
+  const explicitPet = /^(?:(?:我[家的]?|家里(?:的)?)?(?:猫|狗|宠物|小犬)|它)/;
   const completedEstimate = /^(?:我)?(?:大概|差不多|可能|好像)(?:吃|吞|服用?)(?:下|了){1,2}/;
   function continuation(clause, referent, isHuman) {
     const repeat = clause.replace(repeatIntake, "");
@@ -40,30 +46,32 @@ function medicationReply(text) {
     return referent === "human" && object !== clause && medicationObject.test(object.trim());
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
+  const prevention = /^(?:请问)?(?:我|想知道){0,2}(?:(?:如何|怎么|怎样)(?:才能)?)?(?:预防|防止|避免)/;
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
   for (const sentence of text.normalize("NFKC").split(/[。！？!?;\n]/)) {
     let hadHumanIntake = false;
     let referent = null;
-    for (const rawClause of sentence.split(",")) {
-      const clause = rawClause.split(/问了?医生/)[0].trim();
-      if (!clause || nonReport.test(clause.replace(/^(我?)没忍住/, "$1"))) continue;
+    for (const rawClause of sentence.split(clauseBoundary)) {
+      const report = rawClause.split(/问了?医生/)[0].trim();
+      if (!report || prevention.test(report) || nonReport.test(report.replace(/^(我?)没忍住/, "$1"))) continue;
+      const prescriptionUncertain = doseQuestion.test(report);
+      const clause = prescriptionUncertain ? report : report.replace(denial, "");
       if (petIntake.test(clause) && intake.test(clause)) {
         petRisk = true;
         referent = "pet";
         continue;
       }
-      const isHuman = explicitHuman.test(clause);
-      if (/(?:并未|未|没有|没)超过(?:了)?(?:医嘱|规定剂量)/.test(clause)) continue;
+      const subject = clause.replace(subjectPrefix, "");
+      const isHuman = explicitHuman.test(subject) && !explicitPet.test(subject);
       const consumption = clause.match(completedConsumption);
       const object = consumption ? clause.slice(consumption[0].length).trim() : "";
       const estimatedObject = clause.replace(completedEstimate, "");
       const namedDose = medicationObject.exec(object);
       const namedEstimate = estimatedObject !== clause && medicationObject.exec(estimatedObject);
       const repeatsMedication = continuation(clause, referent, isHuman);
-      const useReported = intake.test(clause) || namedDose?.[2] || namedEstimate?.[2] ||
-        (referent === "human" && consumption?.[0].includes("吞") && /^[一二两三四五六七八九十百\d几]+[片粒颗]/.test(object));
+      const useReported = intake.test(clause) || namedDose?.[2] || namedEstimate?.[2];
       const hasIntake = repeatsMedication || ((referent !== "pet" || isHuman) && useReported);
       const changesReferent = !hasIntake && object && !medicationObject.test(object) && !amountOnly.test(object);
       if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause)
@@ -72,9 +80,9 @@ function medicationReply(text) {
         continue;
       }
       if (((referent !== "pet" || isHuman) && (medicationExcess.test(clause) ||
-            (hadHumanIntake && exceededPrescription.test(clause)))) ||
+            ((hadHumanIntake || hasIntake) && exceededPrescription.test(clause)))) ||
           (!changesReferent && (referent === "human" || hasIntake) && (actualRisk.test(clause) || reported.test(clause)))) {
-        if (uncertain.test(clause) || /(?:医嘱|剂量)了?[吗么]/.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
+        if (uncertain.test(clause) || prescriptionUncertain) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
       }
       if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || repeatsMedication) {
