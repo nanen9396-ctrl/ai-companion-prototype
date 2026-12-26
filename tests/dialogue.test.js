@@ -523,3 +523,20 @@ test("independent actions and pet food cannot take over another patient's medica
   ]) assert.equal(immediateReply(text), null, text);
   assert.match(immediateReply("我吃了药，狗吞了药，我吃多了"), /^请现在联系当地急救.*急诊兽医/s);
 });
+
+test("intake evidence follows the action and its direct object", () => {
+  for (const text of [
+    "刚刚狗吞了一瓶药", "刚刚我家狗吞了毒饵", "我看见狗吃了药", "小狗吞了毒药",
+    "狗找到了布洛芬，它吞了很多还没吃晚饭", "狗找到了药，它吃了很多混在晚饭里的药",
+    "狗吞了布洛芬后吐出了狗粮", "我吃了一片药，我家狗吞了药，女儿吃了很多水果",
+    "我吃了一片药，我家狗吞了药，女儿吃了太多饼干",
+  ]) assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  for (const text of [
+    "孩子没从床上起来就吞了一瓶药", "我吞了一瓶药并没有再吃药",
+    "狗吃了晚饭而我又吞了一瓶药", "我吃了晚饭，我没告诉别人就吃了药，我吃多了",
+    "我吃了晚饭，我吃了药阻止症状恶化，我吃多了", "我吃了晚饭，为了阻止疼痛我吃了药，我吃多了",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  for (const text of ["我吞了一瓶药但还是不确定吃了多少", "我误吞了我没看清名字的药"]) {
+    assert.match(immediateReply(text), /无法从这些信息判断/, text);
+  }
+});
