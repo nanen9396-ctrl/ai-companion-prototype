@@ -13,7 +13,7 @@ const UNCERTAIN_INGESTION = "我无法从这些信息判断用药是否安全。
 
 function medicationReply(text) {
   const intake = /(?:吞|服|误食|吃)[^\n，。！？,]{0,32}(?:药|毒)/;
-  const petIntake = /^(?:我家|我的|家里|我家的|今天|昨天|刚才|刚刚|刚|后来|但是?|可是|没想到|我没想到|我没注意|我看见|我看到|我发现){0,4}小?(?:猫|狗|宠物|小犬|它)(?:今天|昨天|刚刚|咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
+  const petIntake = /^(?:我家|我的|家里|我家的|今天|昨天|刚才|刚刚|刚|后来|但是?|可是|没想到|我没想到|我没注意|我看见|我看到|我发现){0,4}小?(?:猫|狗|宠物|小犬|它)(?:今天|昨天|刚刚|咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:从(?:药盒|药瓶|盒子)里?)?(?:吞|服|食|吃)/;
   const reported = /^(?:但|好像|可能|我|确实|真的|已经|刚才|刚|不小心|吃|服用|用药|了|\s){0,10}(?:过量|太多|多了)/;
   const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|有没|是否|是不是|(?:过量|多|太多)了?[吗么]|误服|误吞|误食|吃错/;
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
@@ -110,7 +110,7 @@ function medicationReply(text) {
             !/(?:担心|怕)(?!.*(?:但|还是))|如果|要是/.test(event)) {
           if (patientEvent && preventionPatient !== undefined) preventionPatient = patientEvent[1];
           if (!/(?:计划|准备|打算|没(?:有|来得及)?|未|不肯|不愿|拒绝|说明书|标签|可以|允许|切|洗)(?:[^,]{0,16})吃/.test(event) &&
-              /(?:吃(?:了|过|多)?[^,]{0,12}(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|饼干|水果|糖果|食物|菜)|(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|饼干|水果|糖果|食物|菜)吃(?:了|过|多))/.test(event)) {
+              /(?:吃(?:了|过|多)?[^,]{0,12}(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|饼干|水果|糖果|食物|菜)|(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|饼干|水果|糖果|食物|菜)吃(?:了|过|多)|(?:饼干|水果|面包|零食)(?:好吃|很好吃|太好吃)[^,]{0,8}吃(?:了|过|多))/.test(event)) {
             meals.add(actor);
           }
           if (/(?:吞|吃|服)[^,]{0,20}(?:药|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林)/.test(event)) {
@@ -250,7 +250,7 @@ function medicationReply(text) {
       const risk = actualRisk.exec(clause);
       const mealSubject = /^(?:孩子|小孩)/.test(subject) ? "child" :
         /^(?:猫|狗|宠物|它)/.test(subject) ? "pet" : "我";
-      if (mealsBefore[index]?.has(mealSubject) && /^(?:但|但是|可是)?(?:我|孩子|小孩|猫|狗|宠物)?(?:还是|却)?吃多了\??$/.test(clause)) continue;
+      if (mealsBefore[index]?.has(mealSubject) && /^(?:但|但是|可是)?(?:我|孩子|小孩|猫|狗|宠物)?(?:后来|然后|接着)?(?:还是|却)?吃多了\??$/.test(clause)) continue;
       const confirmedAmount = risk && /了(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)$/.test(risk[0]) &&
         !uncertain.test(clause.slice(0, risk.index)) &&
         !doseDoubt.test(clause.slice(risk.index + risk[0].length));
