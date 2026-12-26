@@ -51,6 +51,11 @@ function medicationReply(text) {
   const failedPrevention = /(?:(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己))?(?:没(?:能|有)?|未能)(?:防住|防止|避免|阻止)(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己)?(?:吃药|服药|用药)(?:多了|过量)/g;
   const doseDoubt = /(?:记不清|不确定)(?:了?$|(?:是不是|是|到底)?(?:只|仅)?(?:吃了|吞了|服了)?(?:只|仅)?(?:半|[一两二三四五六七八九十\d]+)[盒瓶板包片粒颗])|(?:还是|或者)(?:半|一|两|二|几|\d)[盒瓶板包片粒颗](?=$|药|不确定|记不清|左右|了?$)|(?:记不清|不确定|不知道)(?:(?:到底)?(?:吃了|吞了|服了))?(?:几|多少)(?:[盒瓶板包片粒颗]|药)?(?=$|药|了?$)/;
   const foodClarification = /^(?:我|刚才|今天|是|其实|只){0,4}(?:吃了|吃的是)(?:[一两二三四五六七八九十\d]+(?:碗|口|份|块|片|个))?(?:饭|面条|面包|披萨|零食|糖果|食物|菜)/;
+  const example = /^(?:请问[, ]*)?(?:比如|例如|举例|假设一下|网上(?:有人|说|看到|有个|建议))/;
+  const actualContrast = /(?:但是?|不过|可是)[, ]*(?=(?:我|孩子|小孩)(?:自己)?(?:刚才|刚|已经|可能|好像|确实|不小心|反而|却){0,4}(?:吃|吞|服|误服))/;
+  const drugName = "(?:药(?!盒|瓶|袋)|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林|安眠药)";
+  const exposure = new RegExp("(猫|狗|宠物|孩子|小孩)(?:后来|刚|已经)?(?:(?:拿到|找到|吃了|吞了|服用了)(?:这|那)?(?:[一两二三四五六七八九十\\d]+[片粒颗])?" + drugName + "|把(?:这|那)?" + drugName + "(?:吃|吞)了)");
+  const medicationClarification = new RegExp("^(我|孩子|小孩)?(?:刚才|这次|刚刚|刚)?(?:吃|吞|服用?)(?:的是不是|的是?|了)(?:可能是|好像是)?" + drugName);
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
@@ -59,23 +64,31 @@ function medicationReply(text) {
     .replace(/(?:医生|药师|网上有人)(?:说|提醒|问)[: ]*[“「"][^”」"]*[”」"]/g, "。")
     .replace(/(?:医生|药师)(?:说|提醒)[^,。!?;\n]*/g, "。");
   let previousIntake;
-  for (const sentence of reports.split(/[。！!;\n]|(?<=\?)/)) {
+  for (const rawSentence of reports.split(/[。！!;\n]|(?<=\?)/)) {
     const preceding = previousIntake;
     previousIntake = undefined;
-    if (/^(?:请问[, ]*)?(?:比如|例如|举例|网上|假设一下)/.test(sentence.trim())) continue;
+    let sentence = rawSentence.trim();
+    if (example.test(sentence)) {
+      const contrast = actualContrast.exec(sentence);
+      if (!contrast || !sentence.startsWith("网上")) continue;
+      sentence = sentence.slice(contrast.index + contrast[0].length);
+    }
     const parts = sentence.split(",").map(part => part.trim());
     if (!hypothetical.test(sentence.trim())) {
       let preventionPatient;
       let meal = false;
       for (const [index, event] of parts.entries()) {
-        if (!event || hypothetical.test(event) || /^(?:比如|例如|网上)/.test(event)) continue;
+        if (!event || hypothetical.test(event) || example.test(event)) continue;
         for (const [, patient] of event.matchAll(prevention)) {
           preventionPatient = patient;
           meal = false;
         }
         // Only a positive medication event can switch the implicit patient.
-        const exposure = /(猫|狗|宠物|孩子|小孩)(?:后来|刚|已经)?(?:拿到|找到|吃了|吞了)(?:了)?(?:这|那)?药(?!盒|瓶|袋)/.exec(event);
-        if (exposure && preventionPatient !== undefined && !/避免|防止|预防|不让|担心|怕|没让|以免/.test(event)) preventionPatient = exposure[1];
+        const patientEvent = exposure.exec(event);
+        if (patientEvent && preventionPatient !== undefined && !/避免|防止|预防|不让|担心|怕|没让|以免|如果|要是/.test(event)) {
+          preventionPatient = patientEvent[1];
+          if (/吃|吞|服用/.test(patientEvent[0])) meal = false;
+        }
         if (/(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|糖果|食物|菜)(?:吃|做|时)|吃(?:了)?(?:早饭|午饭|晚饭|晚餐)/.test(event)) meal = true;
         const patients = [...event.matchAll(failedPrevention)].map(([, before, after]) => after || before);
         const excess = /(我家猫|我家狗|宠物|猫|狗|孩子|小孩|我|它)?(?:后来|为什么|可能|好像|也许){0,3}(?:还是|却|结果)(吃药|服药?|吃)(?:多了|过量了?)\??$/.exec(event);
@@ -83,13 +96,19 @@ function medicationReply(text) {
           const [, subject, verb] = excess;
           const patient = subject === "它" ? "宠物" : subject || preventionPatient;
           const next = parts[index + 1] || "";
-          const food = verb === "吃" && (meal || (foodClarification.test(next) &&
+          const namedMedication = medicationClarification.test(next);
+          const food = verb === "吃" && !namedMedication && (meal || (foodClarification.test(next) &&
             !/药/.test(next) && !(patient && patient !== "我" && next.startsWith("我"))));
-          if (!food) patients.push(patient);
+          if (!food) {
+            if (/(?:可能|好像|也许)/.test(excess[0]) || uncertain.test(medicationClarification.exec(next)?.[0] || "")) {
+              if (/(?:猫|狗|宠物)/.test(patient || "")) petRisk = true;
+              else humanAdvice = UNCERTAIN_INGESTION;
+            } else patients.push(patient);
+          }
         }
         for (const patient of patients) {
           if (/(?:猫|狗|宠物)/.test(patient || "")) petRisk = true;
-          else if (uncertain.test(event) || /也许/.test(event)) humanAdvice = UNCERTAIN_INGESTION;
+          else if (/(?:可能|好像|也许|不确定)[^,]{0,6}(?:没(?:有|能)?|未能)/.test(event)) humanAdvice = UNCERTAIN_INGESTION;
           else overdose = true;
         }
       }
@@ -101,7 +120,7 @@ function medicationReply(text) {
     const intakeReport = current || preceding;
     const detail = current ? parts[1] : parts[0];
     if (intakeReport && detail) {
-      const clarification = /^(我|孩子|小孩)?(?:刚才|这次|刚刚|刚)?(?:吃|吞|服用?)(?:的是不是|的是?|了)(?:可能是|好像是)?(?:药(?!盒|瓶|袋)|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林|安眠药)/.exec(detail);
+      const clarification = medicationClarification.exec(detail);
       const subject = intakeReport[1] || "我";
       const samePatient = clarification && (!clarification[1] || clarification[1] === subject);
       const refersBack = /的|这次/.test(clarification?.[0] || "");
@@ -115,7 +134,7 @@ function medicationReply(text) {
     let referent = null;
     // Check the scope of a conditional before separating actions joined by 但.
     const clauses = sentence.split(",").flatMap(part => {
-      if (/^(?:比如|例如|网上)/.test(part.trim())) return [];
+      if (example.test(part.trim())) return [];
       if (!hypothetical.test(part.trim())) return part.split(clauseBoundary);
       const actual = part.search(/但(?:是)?(?:我)?(?:已经|其实|事实上|实际|确实)(?=(?:吃|吞|服|误食|用药))/);
       return actual < 0 ? [] : part.slice(actual + (part[actual + 1] === "是" ? 2 : 1)).split(clauseBoundary);
