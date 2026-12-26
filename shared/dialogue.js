@@ -13,7 +13,7 @@ const UNCERTAIN_INGESTION = "我无法从这些信息判断用药是否安全。
 
 function medicationReply(text) {
   const intake = /(?:吞|服|误食|吃)[^\n，。！？,]{0,32}(?:药|毒)/;
-  const petIntake = /^(?:(?:我家|我的|家里|我家的|今天|昨天|刚才|后来|但是?|可是|没想到|我没想到|我没注意){0,4})(?:猫|狗|宠物|小犬|它)(?:今天|昨天|刚刚|咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
+  const petIntake = /^(?:我家|我的|家里|我家的|今天|昨天|刚才|刚刚|刚|后来|但是?|可是|没想到|我没想到|我没注意|我看见|我看到|我发现){0,4}小?(?:猫|狗|宠物|小犬|它)(?:今天|昨天|刚刚|咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
   const reported = /^(?:但|好像|可能|我|确实|真的|已经|刚才|刚|不小心|吃|服用|用药|了|\s){0,10}(?:过量|太多|多了)/;
   const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|有没|是否|是不是|(?:过量|多|太多)了?[吗么]|误服|误吞|误食|吃错/;
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
@@ -77,13 +77,14 @@ function medicationReply(text) {
       const value = part.trim();
       if (hypothetical.test(value) || example.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是))|(?<=[药了])(?:时|而|同时|但是?)?(?=(?:我|孩子|小孩|猫|狗|它)(?:并未|没|未|吃了|吃的是|吞了))/);
+      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:时|而|同时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<=[药了])(?=(?:我|孩子|小孩|猫|狗|它)(?:并未|没(?:有)?|未)(?:再|多)?(?:吃|吞|服))/);
     });
     const meals = new Set();
     const mealsBefore = [];
-    const deniedAction = /(?:^|我|孩子|小孩|它|猫|狗|宠物|并|今天|刚才)(?:没(?:有)?|未|不是)(?:从[^,吃吞服]{1,10}|真的|再|多|额外|曾经|实际|亲自){0,3}(?:吃(?!晚饭|午饭|早饭|饭)|吞|服|拿|找)/;
+    const deniedAction = /^(?:[^吃吞服]{0,24})(?:^|我|孩子|小孩|它|猫|狗|宠物|并|今天|刚才)(?:没(?:有)?|未|不是)(?:从[^,吃吞服就起]{1,10}(?:里|中|上|旁|边)|真的|再|多|额外|曾经|实际|亲自){0,3}(?:吃(?!晚饭|午饭|早饭|饭)|吞|服|拿|找)/;
     function patientType(value) {
       if (/孩子|小孩/.test(value)) return "child";
+      if (/^(?:女儿|儿子|他|她|大人)$/.test(value)) return value;
       if (/猫|狗|宠物|它/.test(value)) return "pet";
       return "我";
     }
@@ -97,8 +98,10 @@ function medicationReply(text) {
           meals.clear();
         }
         const patientEvent = exposure.exec(event);
-        const actor = patientType(patientEvent?.[1] || event.match(/孩子|小孩|猫|狗|宠物|它/)?.[0]);
-        if (!deniedAction.test(event) && !/避免|防止|预防|阻止|没让|没有让|不让|担心(?!.*(?:但|还是))|怕(?!.*(?:但|还是))|以免|如果|要是/.test(event)) {
+        const actor = patientType(patientEvent?.[1] || event.match(/孩子|小孩|女儿|儿子|他|她|大人|猫|狗|宠物|它/)?.[0]);
+        const preventedAccess = /(?:避免|防止|预防|阻止|没让|没有让|不让|以免)(?:我家|我的)?(?:猫|狗|宠物|孩子|小孩|我|自己)?(?:拿|找|吃|吞|服|把)/;
+        if (!deniedAction.test(event) && !preventedAccess.test(event) &&
+            !/(?:担心|怕)(?!.*(?:但|还是))|如果|要是/.test(event)) {
           if (patientEvent && preventionPatient !== undefined) preventionPatient = patientEvent[1];
           if (/(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|糖果|食物|菜)(?:吃|做|时)|吃(?:了)?(?:早饭|午饭|晚饭|晚餐)/.test(event)) {
             meals.add(actor);
@@ -171,24 +174,27 @@ function medicationReply(text) {
       const report = rawClause.split(/问了?医生/)[0].replace(prevention, "").trim().replace(/\?$/, "").trim()
         .replace(/^(?:我家)?(?:猫|狗|宠物)(?:看着|看到|看见)(?=我|孩子|小孩)/, "")
         .replace(/^(?:我)?(?:没想到|没注意到?)(?=孩子|小孩|猫|狗)/, "");
-      if (!report || nonReport.test(report.replace(/^(我?)没忍住/, "$1")) || deniedAction.test(report)) continue;
+      if (!report || nonReport.test(report.replace(/^(我?)没(?:忍住|有?告诉[^,吃吞服]{0,8}(?=吃|吞|服))/, "$1")) || deniedAction.test(report)) continue;
       const access = exposure.exec(report);
       if (access) petHasMedicine = patientType(access[1]) === "pet";
       const excessQuestion = rawClause.trimEnd().endsWith("?") && /(?:过量|多了)$/.test(report);
       const prescriptionUncertain = exceededPrescription.test(report) &&
         (doseQuestion.test(report) || (rawClause.trimEnd().endsWith("?") && /(?:医嘱|规定剂量)了?$/.test(report)));
       const clause = prescriptionUncertain ? report : report.replace(denial, "");
-      if (petIntake.test(clause)) {
-        const food = /狗粮|猫粮|饭|面包|零食|食物/.test(clause);
-        if (!intake.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) continue;
+      const petAction = petIntake.exec(clause);
+      if (petAction) {
+        const petObject = clause.slice(petAction[0].length);
+        const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
+        if (!intake.test(clause) && !exposure.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) continue;
         petRisk = true;
         referent = "pet";
         continue;
       }
       const subject = clause.replace(/^(?:但是?|可是)/, "").replace(subjectPrefix, "");
       const isHuman = explicitHuman.test(subject) && !explicitPet.test(subject);
-      const patient = patientType(subject.match(/^(?:孩子|小孩|我)/)?.[0]);
+      const patient = patientType(subject.match(explicitHuman)?.[0]);
       if (isHuman && humanIntakes.has(patient)) referent = "human";
+      else if (isHuman && referent === "human" && patient !== "我") referent = null;
       const consumption = clause.match(completedConsumption);
       const object = consumption ? clause.slice(consumption[0].length).trim() : "";
       const estimatedObject = clause.replace(completedEstimate, "");
@@ -207,7 +213,7 @@ function medicationReply(text) {
         continue;
       }
       // A question about the limit does not qualify an independently reported ingestion.
-      if (explicitPet.test(subject) && !petIntake.test(clause)) continue;
+      if (explicitPet.test(subject)) continue;
       const risk = actualRisk.exec(clause);
       const mealSubject = /^(?:孩子|小孩)/.test(subject) ? "child" :
         /^(?:猫|狗|宠物|它)/.test(subject) ? "pet" : "我";
