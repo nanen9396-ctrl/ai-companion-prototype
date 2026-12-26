@@ -25,7 +25,7 @@ function medicationReply(text) {
   function continuation(clause) {
     const repeat = clause.replace(repeatIntake, "");
     const completed = /^了/.test(repeat) || /了$/.test(repeat);
-    const object = completed ? repeat.replace(/^了/, "") : clause.replace(estimate, "");
+    const object = repeat !== clause && completed ? repeat.replace(/^了/, "") : clause.replace(estimate, "");
     return object !== clause && medicationObject.test(object.trim());
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
