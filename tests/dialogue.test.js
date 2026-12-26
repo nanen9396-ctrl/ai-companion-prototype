@@ -224,3 +224,9 @@ test("recent timing alone clarifies a dose while explicit repeats or overdose st
     assert.match(immediateReply("我吃了药，" + time + "吃了一片，我服药过量了"), /^请现在联系当地急救/);
   }
 });
+
+test("explicit food between the medication mention and a portion switches the referent", () => {
+  assert.equal(immediateReply("我吃了药，后来吃了吐司，刚才又吃了两片，上海天气怎么样？"), null);
+  assert.equal(immediateReply("我吃了药，早餐吃了吐司，大概有两片了，上海天气怎么样？"), null);
+  assert.match(immediateReply("我吃了药，后来吃了吐司，刚才又吃了两片安眠药，我可能吃多了"), /中毒救助/);
+});

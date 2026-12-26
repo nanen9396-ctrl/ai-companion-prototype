@@ -52,10 +52,12 @@ function medicationReply(text) {
         if (uncertain.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
       }
-      if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || (humanIntake && continuation(clause))) {
+      const repeatsMedication = humanIntake && continuation(clause);
+      if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || repeatsMedication) {
         humanAdvice = UNCERTAIN_INGESTION;
       }
       if (hasIntake) humanIntake = true;
+      else if (!repeatsMedication && /吃(?:了|过|完)|(?:早|午|晚)饭|吐司|面包|薯片/.test(clause)) humanIntake = false;
     }
   }
   const vet = petRisk ? "请马上联系急诊兽医，带上药品包装，不要自行催吐。" : "";
