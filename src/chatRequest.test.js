@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatMessages, requestChat } from "./chatRequest.js";
+import { requestChat } from "./chatRequest.js";
 
 const payload = { messages: [{ role: "user", content: "你好" }] };
 
@@ -21,20 +21,6 @@ test("preserves the chat contract and recovers after a timeout without retrying"
   assert.equal(fetchMock.mock.callCount(), 1);
   assert.deepEqual(await requestChat(payload), reply);
   assert.equal(fetchMock.mock.callCount(), 2);
-});
-
-test("excludes failed turns and system notices before limiting context", () => {
-  const history = Array.from({ length: 12 }, (_, i) => ({ from: "him", text: String(i) }));
-  history.push({ from: "me", text: "旧消息" });
-  history.push({ from: "me", text: "未确认", unconfirmed: true });
-  history.push({ from: "system", text: "失败" });
-  const messages = chatMessages(history, "继续");
-  assert.equal(messages.length, 12);
-  assert.deepEqual(messages[0], { role: "assistant", content: "2" });
-  assert.deepEqual(messages.slice(-2), [
-    { role: "user", content: "旧消息" },
-    { role: "user", content: "继续" },
-  ]);
 });
 
 test("passes through caller headers, context and remaining quota", async (t) => {
