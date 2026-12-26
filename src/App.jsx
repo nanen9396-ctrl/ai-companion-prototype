@@ -339,6 +339,8 @@ function Companion({ scope, account, onActivate }) {
     const tab = new URLSearchParams(window.location.search).get("tab");
     return ["home", "record", "smart", "me"].includes(tab) ? tab : "home";
   });
+  const [story, setStory] = useState(null);
+  const currentScene = storyScene(story);
   const [recordView, setRecordView] = useState(() => {
     const view = new URLSearchParams(window.location.search).get("view");
     return ["memory", "story"].includes(view) ? view : "schedule";
@@ -454,8 +456,6 @@ function Companion({ scope, account, onActivate }) {
       setNotice("暂时无法导出本地记忆。");
     }
   }
-  const [story, setStory] = useState(null);
-  const currentScene = storyScene(story);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState([]);
