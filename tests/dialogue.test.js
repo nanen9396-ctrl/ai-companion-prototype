@@ -230,3 +230,13 @@ test("explicit food between the medication mention and a portion switches the re
   assert.equal(immediateReply("我吃了药，早餐吃了吐司，大概有两片了，上海天气怎么样？"), null);
   assert.match(immediateReply("我吃了药，后来吃了吐司，刚才又吃了两片安眠药，我可能吃多了"), /中毒救助/);
 });
+
+test("a dose clarification preserves context for an explicit overdose", () => {
+  assert.match(immediateReply("我吃了药，刚才吃了两片，超过医嘱了"), /^请现在联系当地急救/);
+});
+
+test("a named repeat dose restores medication context after a meal", () => {
+  const intake = "我吃了药，后来吃了晚饭，刚才又吃了两片布洛芬";
+  assert.match(immediateReply(intake), /无法从这些信息判断/);
+  assert.match(immediateReply(intake + "，已经超过医嘱"), /^请现在联系当地急救/);
+});

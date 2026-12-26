@@ -21,12 +21,15 @@ function medicationReply(text) {
   // Require a reported action or an estimate and match the entire object.
   const repeatIntake = /^我?(?:(?:后来|然后|接着)(?:又|再)?|(?:刚才|刚刚|刚)?(?:又|再))(?:吞下?|吃掉?|服用?)/;
   const estimate = /^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?/;
-  const medicationObject = /^(?:药|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(?:药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药|[一-鿿]{2,12}(?:胍片|胶囊|缓释片|分散片|肠溶片))?)(?:左右|上下|了)?$/;
-  function continuation(clause) {
+  const medicationObject = /^(?:(药)|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药|[一-鿿]{2,12}(?:胍片|胶囊|缓释片|分散片|肠溶片))?)(?:左右|上下|了)?$/;
+  const foodIntake = /(?:吃|吞)[^，,。]{0,16}(?:(?:早|午|晚)饭|早餐|午餐|晚餐|吐司|面包|薯片)/;
+  function continuation(clause, hasMedicationContext) {
     const repeat = clause.replace(repeatIntake, "");
     const completed = /^了/.test(repeat) || /了$/.test(repeat);
     const object = repeat !== clause && completed ? repeat.replace(/^了/, "") : clause.replace(estimate, "");
-    return object !== clause && medicationObject.test(object.trim());
+    if (object === clause) return false;
+    const match = medicationObject.exec(object.trim());
+    return Boolean(match && (hasMedicationContext || match[1] || match[2]));
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
   let humanAdvice = "";
@@ -42,7 +45,8 @@ function medicationReply(text) {
         humanIntake = false;
         continue;
       }
-      const hasIntake = intake.test(clause);
+      const repeatsMedication = continuation(clause, humanIntake);
+      const hasIntake = intake.test(clause) || repeatsMedication;
       if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause)
           && !/(?:有没|可能|好像|不确定|是否|是不是|毒(?:药|物|饵)了?吗)/.test(clause)) {
         overdose = true;
@@ -52,12 +56,11 @@ function medicationReply(text) {
         if (uncertain.test(clause)) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
       }
-      const repeatsMedication = humanIntake && continuation(clause);
       if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || repeatsMedication) {
         humanAdvice = UNCERTAIN_INGESTION;
       }
       if (hasIntake) humanIntake = true;
-      else if (!repeatsMedication && /吃(?:了|过|完)|(?:早|午|晚)饭|吐司|面包|薯片/.test(clause)) humanIntake = false;
+      else if (foodIntake.test(clause)) humanIntake = false;
     }
   }
   const vet = petRisk ? "请马上联系急诊兽医，带上药品包装，不要自行催吐。" : "";
