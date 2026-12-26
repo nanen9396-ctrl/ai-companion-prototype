@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
@@ -260,3 +261,39 @@ test("authorizing a foreground ritual shows one greeting in its window", async t
   await page.locator(".chat-preview").waitFor();
   assert.equal(await page.getByText(/早安。你之前确认过/).count(), 0);
 });
+
+for (const width of [390, 1440]) {
+  test(`private confirmed album ${width}`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block", acceptDownloads: true });
+    t.after(() => context.close());
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin || url.pathname.startsWith("/api/")) return route.abort();
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(origin);
+    const input = page.locator(".composer input");
+    await input.fill("记住我喜欢绿茶");
+    await input.press("Enter");
+    await page.getByText("长期记住").click();
+    await page.goto(origin + "/?tab=record&view=memory");
+    await page.getByRole("button", { name: "记忆相册" }).click();
+    const album = page.getByRole("region", { name: "已确认记忆相册" });
+    await album.getByText("我喜欢绿茶").waitFor();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "导出相册 JSON" }).click(),
+    ]);
+    const data = JSON.parse(await readFile(await download.path(), "utf8"));
+    assert.deepEqual(data.entries.map(entry => entry.text), ["我喜欢绿茶"]);
+    await album.getByRole("button", { name: "从相册和提示中删除" }).click();
+    await album.getByText("暂无已确认的记忆。").waitFor();
+    const [deleted] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "导出相册 JSON" }).click()]);
+    const empty = JSON.parse(await readFile(await deleted.path(), "utf8"));
+    assert.deepEqual(empty.entries, []);
+    await page.reload();
+    await page.getByRole("button", { name: "记忆相册" }).click();
+    await page.getByText("暂无已确认的记忆。").waitFor();
+  });
+}
