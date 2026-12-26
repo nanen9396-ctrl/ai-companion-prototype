@@ -232,3 +232,31 @@ for (const width of [390, 1440]) {
     assert.equal(posts[1].confirmedPreference, undefined);
   });
 }
+
+test("authorizing a foreground ritual shows one greeting in its window", async t => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  t.after(() => context.close());
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || url.pathname.startsWith("/api/")) return route.abort();
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const time = new Date(2026, 11, 26, 8, 5);
+  await page.clock.setFixedTime(time);
+  await page.goto(origin + "/?tab=me");
+  await page.evaluate(() => sessionStorage.setItem("ai-companion.memories:guest:confirmed", JSON.stringify([
+    { text: "我喜欢绿茶", topic: "饮品", term: "long", saved: Date.now() },
+  ])));
+  await page.getByText("每日仪式与关系进度").click();
+  await page.getByText("开启关系进度").click();
+  await page.getByText("初识进度 0/3").waitFor();
+  await page.getByText("关闭并清除关系进度").click();
+  await page.getByLabel("允许在首页显示早晚问候").check();
+  await page.getByText("保存问候设置").click();
+  await page.goto(origin);
+  await page.getByText(/早安。你之前确认过/).waitFor({ timeout: 6000 });
+  await page.reload();
+  await page.locator(".chat-preview").waitFor();
+  assert.equal(await page.getByText(/早安。你之前确认过/).count(), 0);
+});
