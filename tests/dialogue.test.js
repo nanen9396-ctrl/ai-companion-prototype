@@ -540,3 +540,22 @@ test("intake evidence follows the action and its direct object", () => {
     assert.match(immediateReply(text), /无法从这些信息判断/, text);
   }
 });
+
+test("joined reports, human aliases and completed prevention keep the correct patient", () => {
+  for (const text of [
+    "狗吞了药我吞了一瓶药", "我看到狗吃了晚饭后我吞了一瓶药",
+    "我吃了药，孩子在旁边，吞了整瓶",
+    "我想防止孩子服药过量，我没让小狗拿到药，但还是吃多了",
+    "我想防止自己服药过量，我阻止了狗拿到药，但还是吃多了",
+    "女儿吃了药，她吃多了", "我看见狗吃饭后孩子吞了一瓶药",
+    "我没吃药孩子吞了一瓶药",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  for (const text of [
+    "我吃了晚饭我没吃药", "孩子没从床底下吞药",
+    "我吃了晚饭，孩子没有从厨房吞一瓶药",
+  ]) assert.equal(immediateReply(text), null, text);
+  for (const text of ["我不确定当时我吃了多少药", "我不确定当时我吞了整瓶药还是一片"]) {
+    assert.match(immediateReply(text), /无法从这些信息判断/, text);
+  }
+  assert.match(immediateReply("我没告诉人狗吞了毒饵"), /^请马上联系急诊兽医/);
+});
