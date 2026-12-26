@@ -89,3 +89,11 @@ test("verified sentence arrives before upstream completion", async t => {
   });
   assert.match(wire, /你好。.*今天好吗？.*done/s);
 });
+
+test("a final checked reply supersedes a provisional sentence", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    'data: {"delta":"你好。"}\n\ndata: {"done":true,"reply":"我只能读到文字。"}\n\n',
+    { headers },
+  ));
+  assert.equal((await requestChat(body, { signal: new AbortController().signal })).reply, "我只能读到文字。");
+});
