@@ -1,5 +1,5 @@
 export default [{
-  files: ["src/App.jsx", "src/chatRequest*.js", "shared/*.js", "api/chat.js", "tests/*.js"],
+  files: ["src/*.jsx", "src/chatRequest*.js", "shared/*.js", "api/chat.js", "tests/*.js"],
   languageOptions: {
     parserOptions: { ecmaFeatures: { jsx: true } },
     globals: Object.fromEntries([

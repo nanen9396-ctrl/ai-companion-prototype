@@ -3007,3 +3007,33 @@ button {
   background: #ebe0f3;
   border-color: #846798;
 }
+
+.tab-record .record-checkin .memory,
+.tab-record .record-checkin .schedule { display: none; }
+
+.journal {
+  display: grid;
+  gap: 12px;
+}
+
+.journal h2, .journal p { margin: 0; }
+.journal p { font-size: 14px; line-height: 1.65; }
+.journal-row, .journal-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.journal-fields label { flex: 1; }
+.journal-fields select { display: block; width: 100%; margin-top: 6px; }
+.journal button, .journal select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff9fc;
+  color: #473b50;
+  border: 1px solid #dfcdd8;
+}
+.journal button:disabled { opacity: .5; }
