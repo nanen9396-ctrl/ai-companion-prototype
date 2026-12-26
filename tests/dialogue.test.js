@@ -593,3 +593,10 @@ test("Scope uncertainty to one report and separate simultaneous patients", () =>
   assert.match(immediateReply("我可能在吃晚饭时孩子吞了一瓶药"), /^我无法从这些信息判断/);
   assert.match(immediateReply("是否吃晚饭时孩子吞了一瓶药？"), /^我无法从这些信息判断/);
 });
+
+test("Preserve prescription disclosures while updating food references", () => {
+  assert.match(immediateReply("我吃了药，吃了晚饭才发现超过医嘱"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了晚饭后服用对乙酰氨基酚超过规定剂量"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("我吃了药，我吃了饼干，我吃多了"), null);
+  assert.equal(immediateReply("我吃了药，吃了晚饭才发现没超过医嘱"), null);
+});
