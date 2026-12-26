@@ -2,6 +2,7 @@ import { nextRitual } from "../shared/ritual.js";
 import { feedbackChoices, rateReply } from "../shared/feedback.js";
 import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
 import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
+import { albumExport } from "../shared/album.js";
 import { immediateReply } from "../shared/dialogue.js";
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -437,6 +438,21 @@ function Companion({ scope, account, onActivate }) {
   }, [activeTab, ritual, ritualKey, memoryStore, memoryKey]);
 
   const [confirmed, setConfirmed] = useState([]);
+  const [albumOpen, setAlbumOpen] = useState(false);
+
+  function downloadAlbum() {
+    try {
+      const data = albumExport(memoryStore, memoryKey);
+      const url = URL.createObjectURL(new window.Blob([data], { type: "application/json;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "乙伴记忆相册.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      setNotice("暂时无法导出本地记忆。");
+    }
+  }
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState([]);
@@ -1301,6 +1317,22 @@ function Companion({ scope, account, onActivate }) {
                 </li>
               ))}
             </ol>
+            <div className="album-controls">
+              <button type="button" className="link-button" onClick={() => setAlbumOpen(open => !open)} aria-expanded={albumOpen}>记忆相册</button>
+              <button type="button" className="link-button" onClick={downloadAlbum}>导出相册 JSON</button>
+            </div>
+            {albumOpen && (
+              <section aria-label="已确认记忆相册" className="album-list">
+                {confirmed.length === 0 && <p>暂无已确认的记忆。</p>}
+                {[...confirmed].sort((a, b) => b.saved - a.saved).map(item => (
+                  <article key={`${item.text}-${item.saved}`}>
+                    <time dateTime={new Date(item.saved).toISOString()}>{new Date(item.saved).toLocaleDateString("zh-CN")} · {item.term === "long" ? "长期" : "短期"}</time>
+                    <p>{item.text}</p>
+                    <button type="button" className="link-button" onClick={() => updateMemory(item)}>从相册和提示中删除</button>
+                  </article>
+                ))}
+              </section>
+            )}
             {notice && <p role="status">{notice}</p>}
             <h3>活动与历史记录</h3>
             <ol>
