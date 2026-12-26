@@ -1,3 +1,7 @@
+.album-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.album-list { display: grid; gap: 12px; margin: 12px 0 20px; }
+.album-list article { padding: 14px; border: 1px solid #e8dce3; border-radius: 12px; }
+.album-list time { display: block; }
 :root {
   font-family:
     Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
