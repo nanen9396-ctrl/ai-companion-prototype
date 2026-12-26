@@ -50,7 +50,7 @@ function medicationReply(text) {
   const hypothetical = /^(?:请问[,：:\s]*)?(?:如果|假如|假设|万一|要是)/;
   const failedPrevention = /(?:(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己))?(?:没(?:能|有)?|未能)(?:防住|防止|避免|阻止)(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己)?(?:吃药|服药|用药)(?:多了|过量)/g;
   const doseDoubt = /(?:记不清|不确定)(?:了?$|(?:是不是|是|到底)?(?:只|仅)?(?:吃了|吞了|服了)?(?:只|仅)?(?:半|[一两二三四五六七八九十\d]+)[盒瓶板包片粒颗])|(?:还是|或者)(?:半|一|两|二|几|\d)[盒瓶板包片粒颗](?=$|药|不确定|记不清|左右|了?$)|(?:记不清|不确定|不知道)(?:(?:到底)?(?:吃了|吞了|服了))?(?:几|多少)(?:[盒瓶板包片粒颗]|药)?(?=$|药|了?$)/;
-  const foodClarification = /^(?:我|刚才|今天|是|其实|只|晚饭|午饭|早饭){0,4}(?:吃了)?(?:[一两二三四五六七八九十\d]+(?:碗|口|份|块|片|个))?(?:饭|面条|面包|披萨|零食|糖果|食物|菜)/;
+  const foodClarification = /^(?:我|刚才|今天|是|其实|只){0,4}(?:吃了|吃的是)(?:[一两二三四五六七八九十\d]+(?:碗|口|份|块|片|个))?(?:饭|面条|面包|披萨|零食|糖果|食物|菜)/;
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
@@ -58,17 +58,22 @@ function medicationReply(text) {
     if (!hypothetical.test(sentence.trim())) {
       const parts = sentence.split(",");
       let preventionPatient;
+      let recentPatient;
       for (const [index, part] of parts.entries()) {
-        const event = part.split(/(?:医生|药师)(?:说|提醒)/, 1)[0].trim();
-        const opening = event.replace(/^(?:我)?(?:没(?:能|有)?|未能)(?=防住|防止|避免|阻止)/, "");
-        if (!event || hypothetical.test(opening) || nonReport.test(opening)) continue;
+        const event = part.replace(/(?:医生|药师)(?:说|提醒)[^,]*(?:但|可是)(?=(?:我|孩子|小孩|猫|狗|宠物))/, "但")
+          .split(/(?:医生|药师)(?:说|提醒)/, 1)[0].trim();
+        if (!event || hypothetical.test(event)) continue;
+        if (/^(?:早饭|午饭|晚饭|饭|面条|面包|披萨|零食|糖果|食物|菜)(?:吃|做)多了/.test(event)) preventionPatient = undefined;
+        const lastPatient = [...event.matchAll(/(猫|狗|宠物|孩子|小孩)(?:把|拿到|找到|碰到|吃|吞)/g)].at(-1);
+        if (lastPatient) recentPatient = lastPatient[1];
         for (const [, patient] of event.matchAll(prevention)) preventionPatient = patient;
         const patients = [...event.matchAll(failedPrevention)].map(([, before, after]) => after || before);
-        const nevertheless = /(?:但|可是)(?:(我家猫|我家狗|宠物|猫|狗|孩子|小孩|我|它))?(?:为什么)?(?:还是|却|结果)(?:吃|服)(药)?(?:多了|过量了?)\??$/.exec(event);
+        const nevertheless = /(?:但|可是)?(?:(我家猫|我家狗|宠物|猫|狗|孩子|小孩|我|它))?(?:为什么)?(?:还是|却|结果)(?:吃|服)(药)?(?:多了|过量了?)\??$/.exec(event);
         if (nevertheless && preventionPatient !== undefined &&
-            (nevertheless[2] || !foodClarification.test(parts[index + 1]?.trim() || ""))) {
+            (nevertheless[2] || !/^(?:早饭|午饭|晚饭|饭|面条|面包|披萨|零食|糖果|食物|菜)(?:吃|做)/.test(event) &&
+              !foodClarification.test(parts[index + 1]?.trim() || ""))) {
           const subject = nevertheless[1];
-          patients.push(!subject || subject === "它" ? preventionPatient : subject);
+          patients.push(subject === "它" ? "宠物" : subject || recentPatient || preventionPatient);
         }
         for (const patient of patients) {
           if (/(?:猫|狗|宠物)/.test(patient || "")) petRisk = true;
