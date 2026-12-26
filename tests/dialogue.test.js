@@ -509,3 +509,17 @@ test("negation qualifies the action, meals only qualify later excess for that pa
     assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
   }
 });
+
+test("independent actions and pet food cannot take over another patient's medication report", () => {
+  for (const text of [
+    "我吞了一瓶狗吃的药", "我吞了毒药时它吃的是饭", "我抱着狗吞了一瓶药",
+    "我吞了一瓶药时狗吃了饭", "孩子吞了一瓶药而我没吃药", "我吞了一瓶药但孩子没有吃药",
+    "我吃了晚饭，我吃了药但我吃多了", "我吃了晚饭，我很害怕但还是吞了药，我吃多了",
+    "我想防止自己服药过量，我阻止狗拿到药，但还是吃多了",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  for (const text of [
+    "狗找到了药，它吃了很多狗粮", "我吃了药，狗今天吃多了",
+    "孩子没从柜子里吞一瓶药", "孩子没有多吞一瓶药",
+  ]) assert.equal(immediateReply(text), null, text);
+  assert.match(immediateReply("我吃了药，狗吞了药，我吃多了"), /^请现在联系当地急救.*急诊兽医/s);
+});
