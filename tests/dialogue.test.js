@@ -451,3 +451,13 @@ test("same ingestion references and unrelated subjects", () => {
     assert.equal(immediateReply(text), null, text);
   }
 });
+
+test("an adjacent clarification must identify the same patient and intake", () => {
+  for (const text of ["我吃过量了。刚才吃的是布洛芬怎么办？", "我吃多了，刚才吃的是阿司匹林怎么办？"]) {
+    assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  }
+  for (const text of ["我吃过量了，我吃的不是药，是饭", "孩子吃过量了，我吃的是布洛芬", "我吃多了，我吃的是面包，明天能吃布洛芬吗？"]) {
+    assert.equal(immediateReply(text), null, text);
+  }
+  assert.match(immediateReply("我吃过量了，吃的是药吗？"), /无法从这些信息判断/);
+});
