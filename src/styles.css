@@ -636,7 +636,6 @@ button {
   display: block;
 }
 
-.tab-record.is-restricted .record-switch,
 .tab-record.is-restricted .content-grid,
 .tab-smart.is-restricted .smart-butler-stage,
 .tab-smart.is-restricted .smart-home,
@@ -2968,4 +2967,17 @@ button {
   .alarm-figure .chibi-figure {
     animation: none;
   }
+}
+
+.preference-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: #f8f3fb;
+}
+
+.preference-card button {
+  padding: 8px;
+  color: #664c77;
+  background: transparent;
+  border: 0;
 }

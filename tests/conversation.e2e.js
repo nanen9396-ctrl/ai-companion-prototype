@@ -179,3 +179,43 @@ for (const width of [390, 1440]) {
     assert.equal(posts[2].length, 1);
   });
 }
+
+for (const width of [390, 1440]) {
+  test("memory confirmation " + width, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 } });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(4000);
+    const posts = [];
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname === "/api/chat") posts.push(route.request().postDataJSON());
+      return route.fulfill({ json: { reply: "好。" } });
+    });
+    await page.goto(origin);
+    const input = page.locator(".composer input");
+    async function enter(text) {
+      await input.fill(text);
+      await input.press("Enter");
+    }
+    await enter("记住我喜欢绿茶");
+    await page.locator(".preference-card").getByText("取消").click();
+    await enter("记住我的密码");
+    await page.getByText(/暂未保存/).first().waitFor();
+    await enter("记住我喜欢绿茶");
+    await page.getByText("长期记住").click();
+    assert.equal(posts.length, 0);
+    await page.reload();
+    await enter("喝什么");
+    await page.locator(".composer input:enabled").waitFor();
+    assert.equal(posts[0].confirmedPreference, "我喜欢绿茶");
+    await page.goto(origin + "/?tab=record&view=memory");
+    await page.getByText("删除记忆").click();
+    await page.goto(origin);
+    await enter("喝什么");
+    await page.locator(".composer input:enabled").waitFor();
+    assert.equal(posts[1].confirmedPreference, undefined);
+  });
+}

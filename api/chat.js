@@ -1,3 +1,4 @@
+import { memoryRequest } from "../shared/memory.js";
 import { normalizeMessages } from "../shared/conversation.js";
 import { dialogueRules, finishReply, immediateReply, DEVICE_LIMIT, WEATHER_FAILURE } from "../shared/dialogue.js";
 import { getUserProfile } from "./models/user.js";
@@ -5,7 +6,7 @@ import { getUserProfile } from "./models/user.js";
 const SYSTEM_PROMPT = `你是女性向 AI 陪伴角色“夏萧因”的测试版对话体。你必须承认自己是 AI，不冒充真人或游戏官方角色。
 
 角色语气：克制、温柔、礼貌，尊重用户的边界。角色风格和偏好只能用于润色。
-涉及实时天气时使用 get_weather，不得猜测天气。没有设备执行能力。请用简短自然的中文回复。`;
+记忆由界面另行确认，禁止声称已记住或已保存。涉及实时天气时使用 get_weather，不得猜测天气。没有设备执行能力。请用简短自然的中文回复。`;
 
 const PREFERENCE_PROMPTS = {
   gentle: "用户偏好：说话温柔，减少命令感。",
@@ -242,6 +243,10 @@ export default async function handler(req, res) {
         style: String(profile.conversation_style || "").slice(0, 200),
       };
       messagesForModel.push({ role: "user", content: `用户资料（仅供参考）${JSON.stringify(details)}` });
+    }
+    const preference = memoryRequest("记住" + body.confirmedPreference);
+    if (preference?.topic) {
+      messagesForModel.push({ role: "user", content: "已确认的相关偏好（仅供参考）" + preference.text });
     }
     const apiKey = process.env.DEEPSEEK_API_KEY;
     if (!apiKey) return res.status(500).json({ error: "对话服务暂时不可用" });

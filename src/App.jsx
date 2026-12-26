@@ -1,3 +1,5 @@
+import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
+import { immediateReply } from "../shared/dialogue.js";
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -48,13 +50,6 @@ const moods = [
   { label: "疲惫", tone: "mist" },
   { label: "平稳", tone: "teal" },
   { label: "很好", tone: "gold" },
-];
-
-const initialMemoryItems = [
-  { date: "今天 10:25", text: "你提到工作有些忙" },
-  { date: "昨天 21:47", text: "你分享了喜欢的音乐" },
-  { date: "05/14 18:30", text: "一起讨论了旅行计划" },
-  { date: "05/12 22:10", text: "你说想养一只猫" },
 ];
 
 const initialMessages = [
@@ -167,17 +162,6 @@ function loadStoredValue(key, fallback, storage = localStorage) {
 
 function nowLabel() {
   return new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
-
-function memoryFromText(text) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length < 4 || emojiOptions.includes(clean)) return "";
-  if (/^(抱抱我|想听你的声音|晚安|早安|想你)$/.test(clean)) return "";
-  const worthRemembering =
-    clean.length >= 14 ||
-    /工作|学习|考试|项目|会议|计划|提醒|明天|今天|周末|喜欢|讨厌|想要|准备|压力|焦虑|难过|开心|累|生病|电影|音乐|旅行|家|朋友/.test(clean);
-  if (!worthRemembering) return "";
-  return `你说：${clean.length > 28 ? `${clean.slice(0, 28)}...` : clean}`;
 }
 
 function inferModelTone(text, moodValue) {
@@ -344,7 +328,30 @@ function Companion({ scope, account, onActivate }) {
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskNote, setNewTaskNote] = useState("");
   const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages, sessionStorage));
-  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, initialMemoryItems));
+  const memoryStore = scope === "guest" ? sessionStorage : localStorage;
+  const memoryKey = storageKeys.memories + ":confirmed";
+  const [confirmed, setConfirmed] = useState([]);
+  const [proposal, setProposal] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, []));
+  useEffect(() => {
+    function refresh() {
+      try {
+        setConfirmed(readMemories(memoryStore, memoryKey));
+      } catch {
+        setConfirmed([]);
+        setNotice("暂时无法读取本地记忆。");
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("storage", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [memoryStore, memoryKey]);
+
   const [notifications, setNotifications] = useState(() => loadStoredValue(storageKeys.notifications, []));
   const [preferences, setPreferences] = useState(() => loadStoredValue(storageKeys.preferences, ["gentle"]));
   const [notifiedTaskKeys, setNotifiedTaskKeys] = useState(() => loadStoredValue(storageKeys.notifiedTasks, []));
@@ -408,7 +415,7 @@ function Companion({ scope, account, onActivate }) {
   const [giftReaction, setGiftReaction] = useState("");
 
   const isActivated = Boolean(activation?.userId);
-  const isRestrictedTab = !isActivated && ["record", "smart"].includes(activeTab);
+  const isRestrictedTab = !isActivated && (activeTab === "smart" || (activeTab === "record" && recordView === "schedule"));
   const activeMood = moods[mood];
   const completedCount = useMemo(() => tasks.filter((task) => task.done).length, [tasks]);
   const unreadCount = notifications.filter((item) => !item.read).length;
@@ -492,13 +499,22 @@ function Companion({ scope, account, onActivate }) {
     return () => window.clearInterval(timer);
   }, [notifiedTaskKeys, tasks]);
 
-  function rememberMessage(text) {
-    const memory = memoryFromText(text);
-    if (!memory) return;
-    setMemoryItems((current) => {
-      if (current.some((item) => item.text === memory)) return current;
-      return [{ date: `刚刚 ${nowLabel()}`, text: memory }, ...current].slice(0, 12);
-    });
+  function updateMemory(item, term) {
+    try {
+      setConfirmed(changeMemory(memoryStore, memoryKey, item, term));
+      setProposal(null);
+      setNotice(term ? "已记住，可在记忆时间线查看或删除。" : "已删除这条记忆。");
+    } catch {
+      setNotice("本地存储不可用，操作未完成。");
+    }
+  }
+
+  function recall(text) {
+    try {
+      return relevantMemory(readMemories(memoryStore, memoryKey), text)?.text;
+    } catch {
+      return undefined;
+    }
   }
 
   function addTimelineMemory(text) {
@@ -674,7 +690,7 @@ function Companion({ scope, account, onActivate }) {
         ...current,
         {
           from: "him",
-          text: enabled ? `我记住了。接下来我会${option.label}，但还是会好好听你说。` : `好，我会把「${option.label}」收一点，按你舒服的方式来。`,
+          text: enabled ? `接下来我会${option.label}，但还是会好好听你说。` : `好，我会把「${option.label}」收一点，按你舒服的方式来。`,
           time: nowLabel(),
         },
       ]);
@@ -882,6 +898,18 @@ function Companion({ scope, account, onActivate }) {
   async function sendMessage(forcedText) {
     const text = (forcedText ?? draft).trim();
     if (!text || pending.current || quotaReached) return;
+    const candidate = memoryRequest(text);
+    setNotice("");
+    setProposal(null);
+    if (candidate) {
+      setDraft("");
+      if (candidate.blocked) {
+        setNotice(immediateReply(text) || "暂未保存。目前只支持常见饮品、音乐、活动和颜色偏好，例如「记住我喜欢绿茶」。");
+      } else {
+        setProposal(candidate);
+      }
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     const turnId = crypto.randomUUID();
@@ -897,6 +925,7 @@ function Companion({ scope, account, onActivate }) {
     try {
       const data = await requestChat({
         messages: chatMessages(messages, text),
+        confirmedPreference: recall(text),
         preferences,
         userId: activation?.userId,
         profile: userProfile,
@@ -912,7 +941,6 @@ function Companion({ scope, account, onActivate }) {
         fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
-      rememberMessage(text);
       if (!isActivated) setFreeMessagesSent((count) => count + 1);
     } catch (error) {
       setMessages((current) => [
@@ -1020,6 +1048,15 @@ function Companion({ scope, account, onActivate }) {
                   </div>
                 )}
               </div>
+              {proposal && (
+                <div className="preference-card">
+                  <p>要在本机记住「{proposal.text}」吗？{scope === "guest" && "访客记忆仅在本标签页有效。"}</p>
+                  <button onClick={() => updateMemory(proposal, "short")}>记住 24 小时</button>
+                  <button onClick={() => updateMemory(proposal, "long")}>长期记住</button>
+                  <button onClick={() => setProposal(null)}>取消</button>
+                </div>
+              )}
+              {notice && <p role="status">{notice}</p>}
               <button className="link-button" type="button" onClick={() => setShowConversation(true)}>
                 查看全部对话
                 <ChevronRight size={17} />
@@ -1053,7 +1090,7 @@ function Companion({ scope, account, onActivate }) {
           <section className="surface restricted-panel" aria-label="功能受限">
             <Lock size={34} />
             <h2>功能受限，不可用</h2>
-            <p>当前账号尚未激活。你可以继续使用首页 10 条免费对话，激活后会开放记录、智能管家、设备管理和联网能力。</p>
+            <p>当前账号尚未激活。你可以继续使用首页 10 条免费对话，记忆时间线可免费使用。激活后会开放日程、智能管家、设备管理和联网能力。</p>
             <button className="primary-button" type="button" onClick={() => setActiveTab("me")}>
               去激活
             </button>
@@ -1090,11 +1127,23 @@ function Companion({ scope, account, onActivate }) {
               </button>
             </div>
             <ol>
-              {memoryItems.map((item) => (
+              {confirmed.map(item => (
+                <li key={item.text}>
+                  <time>{item.term === "long" ? "长期偏好" : "短期 · 24 小时"}</time>
+                  <p>{item.text}</p>
+                  <button className="link-button" onClick={() => updateMemory(item)}>删除记忆</button>
+                </li>
+              ))}
+            </ol>
+            {notice && <p role="status">{notice}</p>}
+            <h3>活动与历史记录</h3>
+            <ol>
+              {memoryItems.map((item, index) => (
                 <li key={`${item.date}-${item.text}`}>
                   <span className="timeline-dot" />
                   <time>{item.date}</time>
                   <p>{item.text}</p>
+                  <button className="link-button" onClick={() => setMemoryItems(items => items.filter((_, i) => i !== index))}>删除记录</button>
                 </li>
               ))}
             </ol>
@@ -1592,6 +1641,8 @@ function Companion({ scope, account, onActivate }) {
                     boundary: true, from: "system", text: "新对话已开始", time: nowLabel(),
                   }]);
                   setDraft("");
+                  setProposal(null);
+                  setNotice("");
                   setShowConversation(false);
                 }}>开启新对话</button></h2>
               <div className="conversation-scroll">
