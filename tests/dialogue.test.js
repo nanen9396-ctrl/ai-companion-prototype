@@ -433,3 +433,21 @@ test("later reports survive quotes, caregiver doubt, and meal timing", () => {
   assert.equal(immediateReply("医生说如果没能防止孩子服药过量要联系急救"), null);
   assert.equal(immediateReply("我想避免吃药过量，晚饭吃多了，但还是吃多了"), null);
 });
+
+test("same ingestion references and unrelated subjects", () => {
+  for (const text of [
+    "我吃过量了，我刚才吃的是布洛芬怎么办？",
+    "我想预防自己服药过量，猫碰到空药盒，但还是服多了",
+    "我想预防自己服药过量，为了避免猫拿到药放在高处，但还是服多了",
+    "我想防止孩子服药过量，狗找到玩具了，但孩子后来还是服多了",
+    "我想防止孩子服药过量，晚饭做多了，但孩子还是服多了",
+    "我想预防服药过量，但还是吃多了，吃的是饭后药",
+    "我想预防服药过量，但还是服多了医生说如果我没能防止孩子服药过量但我很冷静",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  for (const text of ["我可能吃过量了，我刚吃的是布洛芬怎么办？","我想预防服药过量，但我可能还是吃多了"]) {
+    assert.match(immediateReply(text), /无法从这些信息判断/, text);
+  }
+  for (const text of ["比如我没能阻止孩子服药过量", "网上有人问，没能防止孩子服药过量怎么办？", "医生说“如果我很小心但我没能防止孩子服药过量，怎么办？”", "我吃多了，明天能吃布洛芬吗？"]) {
+    assert.equal(immediateReply(text), null, text);
+  }
+});
