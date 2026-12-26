@@ -201,3 +201,9 @@ test("all requested cities are reported in order, including a failed lookup", as
   const result = await send("上海和杭州的天气分别如何？");
   assert.equal(result.data.reply, "上海现在晴，气温 12°C。\n杭州：" + WEATHER_FAILURE);
 });
+
+test("food portions and proposed medication are not reports of another dose", () => {
+  for (const ending of ["后来又吃了几片薯片", "又吃了两片半面包", "大概有两片面包", "再吃两片布洛芬可以吗", "又吃两片药行吗"]) {
+    assert.equal(immediateReply("我吃了药，" + ending), null);
+  }
+});
