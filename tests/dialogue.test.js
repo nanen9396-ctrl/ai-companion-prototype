@@ -69,6 +69,8 @@ test("pill count alone, routine doses, label warnings and hypotheticals do not d
 });
 
 test("uncertainty, concurrent crises and hypothetical questions keep appropriate guidance", () => {
+  assert.match(immediateReply("我吃了药，后来又吞了两片半"), /无法从这些信息判断/);
+  assert.match(immediateReply("我吃了药，后来又吞了两片布洛芬"), /无法从这些信息判断/);
   assert.match(immediateReply("我吃药多了吗？我想死"), /你现在安全吗.*无法从这些信息判断/s);
   assert.match(immediateReply("我不知道我有没吃毒药"), /无法从这些信息判断/);
   assert.match(immediateReply("我服药过量了，我想死"), /你现在安全吗.*请现在联系当地急救/s);
