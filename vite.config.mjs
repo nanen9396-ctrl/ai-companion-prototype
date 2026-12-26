@@ -1,3 +1,4 @@
+import { immediateReply } from "./shared/dialogue.js";
 import { trialLimit } from "./shared/trial.js";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -60,7 +61,13 @@ function localApiPlugin(mockTrial) {
         };
 
         if (mockTrial) {
-          if (pathname === "/api/chat") return response.json({ reply: "收到。这是一条本地体验回复。" });
+          if (pathname === "/api/chat") {
+            const text = req.body?.messages?.at(-1)?.content;
+            const sample = req.body?.characterId === "chiyan"
+              ? "我是迟砚。今天给街角的小店画了张速写。你想聊点什么？"
+              : "我是南屿。我在听，按你的节奏慢慢说。";
+            return response.json({ reply: (typeof text === "string" && immediateReply(text)) || sample });
+          }
           return response.status(503).json({ error: "本地体验不接入外部服务" });
         }
         await handler(req, response).catch((error) => {

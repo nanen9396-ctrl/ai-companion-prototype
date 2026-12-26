@@ -1,3 +1,4 @@
+import { companionFor, companionScope } from "../shared/companions.js";
 import Checkin from "./Checkin.jsx";
 import VoiceDemo from "./VoiceDemo.jsx";
 import { nextRitual } from "../shared/ritual.js";
@@ -50,7 +51,6 @@ import {
   premiumBenefits,
 } from "./livingGame.js";
 
-const companionName = "夏萧因";
 
 const moods = [
   { label: "低落", tone: "cool" },
@@ -142,12 +142,23 @@ const modelStates = {
   },
 };
 
-const appearanceOptions = [
+const nanyuOutfits = [
   { key: "butler", label: "智能管家", note: "全身 · 现代家居", src: "/assets/smart-butler-xiaxiaoyin.png" },
   { key: "auto", label: "随对话切换", note: "按回复切换表情与姿态" },
   { key: "moon", label: "月夜贵族", note: "克制 · 白色礼服", src: "/assets/model-noble-hero.png" },
   { key: "warm", label: "温柔近景", note: "柔和 · 陪伴感", src: "/assets/model-noble-warm.png" },
   { key: "guard", label: "守护状态", note: "冷静 · 安全感", src: "/assets/model-noble-guard.png" },
+];
+
+const chiyanOutfits = [
+  { key: "linen", label: "浅色西装", note: "落日 · 高领衫", src: "/assets/model-listening.png" },
+  { key: "vest", label: "叠穿马甲", note: "傍晚 · 灰色马甲", src: "/assets/model-concern.png" },
+];
+
+const backdrops = [
+  { key: "original", label: "原景" },
+  { key: "day", label: "日光客厅" },
+  { key: "night", label: "夜色厨房" },
 ];
 
 const quickActions = [
@@ -270,7 +281,7 @@ function TimeWheel({ options, value, onChange, ariaLabel }) {
   );
 }
 
-function reminderLine(task) {
+function reminderLine(task, companionName) {
   const title = task?.title || "安排";
   if (/喝水|水/.test(title)) return `${companionName}提醒你，该喝点水了。`;
   if (/睡|放松|休息|冥想/.test(title)) return `${companionName}提醒你，该让自己放松一下了。`;
@@ -286,7 +297,7 @@ const chibiAssets = {
   remind: "/assets/chibi-xiaxiaoyin.png",
 };
 
-function ChibiFigure({ mood = "hug", label = "Q 版动作" }) {
+function ChibiFigure({ companionName, mood = "hug", label = "Q 版动作" }) {
   const src = chibiAssets[mood] || chibiAssets.hug;
   return (
     <div className={`chibi-figure chibi-${mood}`} role="img" aria-label={`${companionName} ${label}`}>
@@ -313,28 +324,56 @@ export function App() {
   }, []);
 
   const scope = account.activation?.userId ? `user:${account.activation.userId}` : "guest";
-  return <Companion key={scope} scope={scope} account={account} onActivate={setAccount} />;
+  return <CompanionPicker key={scope} accountScope={scope} account={account} onActivate={setAccount} />;
 }
 
-function Companion({ scope, account, onActivate }) {
+function CompanionPicker({ accountScope, ...props }) {
+  const key = "ai-companion.character:" + accountScope;
+  const [tasks, setTasks] = useState(initialTasks);
+  const transcripts = useRef(new Map());
+  const [character, setCharacter] = useState(() => companionFor(loadStoredValue(key, null, sessionStorage)));
+  function switchCharacter(id) {
+    const next = companionFor(id);
+    try {
+      sessionStorage.setItem(key, JSON.stringify(next.id));
+    } catch {
+      // Selection can still change for the lifetime of this page.
+    }
+    setCharacter(next);
+  }
+  return (
+    <Companion key={character.id} {...props} character={character} onSwitch={switchCharacter}
+      accountScope={accountScope} scope={companionScope(accountScope, character.id)}
+      transcripts={transcripts.current} tasks={tasks} setTasks={setTasks} />
+  );
+}
+
+function Companion({ scope, accountScope, character, onSwitch, account, onActivate, tasks, setTasks, transcripts }) {
+  const companionName = character.name;
+  const isNanyu = character.id === "nanyu";
   const { activation } = account;
   const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const storageKeys = useMemo(() => {
     const keys = { ...baseKeys };
-    for (const name of ["messages", "memories", "preferences", "userProfile", "notifications"]) {
+    for (const name of ["messages", "memories", "preferences", "notifications"]) {
       keys[name] += `:${scope}`;
+    }
+    keys.userProfile += `:${accountScope}`;
+    if (!isNanyu) {
+      for (const name of ["appearance", "modelTone", "livingGame"]) {
+        keys[name] += `:${scope}`;
+      }
     }
     if (mockLimit) {
       keys.messages += ":mock";
       keys.memories += ":mock";
     }
     return keys;
-  }, [scope, mockLimit]);
+  }, [scope, accountScope, mockLimit, isNanyu]);
   const pending = useRef(null);
   const [partial, setPartial] = useState("");
   useEffect(() => () => pending.current?.abort(), []);
   const [mood, setMood] = useState(3);
-  const [tasks, setTasks] = useState(initialTasks);
   const [activeScene, setActiveScene] = useState(null);
   const [pendingScene, setPendingScene] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
@@ -352,8 +391,8 @@ function Companion({ scope, account, onActivate }) {
   const [newTaskTime, setNewTaskTime] = useState("20:00");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskNote, setNewTaskNote] = useState("");
-  const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages, sessionStorage));
-  const memoryStore = scope === "guest" ? sessionStorage : localStorage;
+  const [messages, setMessages] = useState(() => transcripts.get(storageKeys.messages) ?? loadStoredValue(storageKeys.messages, isNanyu ? initialMessages : [], sessionStorage));
+  const memoryStore = !activation?.userId ? sessionStorage : localStorage;
   const feedbackKey = "ai-companion.feedback:" + scope;
   const [feedback, setFeedback] = useState(() => loadStoredValue(feedbackKey, {}, memoryStore));
   const [feedbackError, setFeedbackError] = useState(false);
@@ -483,7 +522,15 @@ function Companion({ scope, account, onActivate }) {
   const [preferences, setPreferences] = useState(() => loadStoredValue(storageKeys.preferences, ["gentle"]));
   const [notifiedTaskKeys, setNotifiedTaskKeys] = useState(() => loadStoredValue(storageKeys.notifiedTasks, []));
   const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
-  const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
+  const appearanceOptions = isNanyu ? nanyuOutfits : chiyanOutfits;
+  const defaultLook = appearanceOptions[0].key;
+  const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, defaultLook));
+  const backdropKey = "ai-companion.backdrop:" + scope;
+  const [backdrop, setBackdrop] = useState(() => loadStoredValue(backdropKey, "original"));
+  const [styling, setStyling] = useState(false);
+  useEffect(() => {
+    localStorage.setItem(backdropKey, JSON.stringify(backdrop));
+  }, [backdropKey, backdrop]);
   const [userProfile, setUserProfile] = useState(() => account.profile || loadStoredValue(storageKeys.userProfile, null));
   const trialKey = "ai-companion.mockTrial";
   const [trial, setTrial] = useState(() => trialWindow(mockLimit && loadStoredValue(trialKey, null, sessionStorage)));
@@ -564,8 +611,9 @@ function Companion({ scope, account, onActivate }) {
     .filter(Boolean);
 
   useEffect(() => {
+    transcripts.set(storageKeys.messages, messages);
     sessionStorage.setItem(storageKeys.messages, JSON.stringify(messages.slice(-80)));
-  }, [messages]);
+  }, [messages, storageKeys.messages, transcripts]);
 
   useEffect(() => {
     function syncHistory(event) {
@@ -988,7 +1036,9 @@ function Companion({ scope, account, onActivate }) {
       addNotification({ title: "资料保存失败", text: data?.error || "请稍后再试", tab: "me" });
       return;
     }
-    setUserProfile(data.profile || profile);
+    const savedProfile = data.profile || profile;
+    setUserProfile(savedProfile);
+    onActivate({ ...account, profile: savedProfile, needsProfile: false });
     setShowProfileSetup(false);
     addNotification({ title: "资料已保存", text: "他会把这些信息用于之后的对话。", tab: "me" });
   }
@@ -1083,6 +1133,7 @@ function Companion({ scope, account, onActivate }) {
 
     try {
       const data = await requestChat({
+        characterId: character.id,
         messages: chatMessages(messages, text),
         confirmedPreference: recall(text),
         preferences,
@@ -1152,7 +1203,7 @@ function Companion({ scope, account, onActivate }) {
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
-            <img src="/assets/model-noble-warm.png" alt={`${companionName} 头像`} />
+            <img src={character.portrait} alt={`${companionName} 头像`} />
             <span className="presence-dot" aria-label="在线" />
           </div>
 
@@ -1182,16 +1233,50 @@ function Companion({ scope, account, onActivate }) {
         </header>
 
         <section
-          className={`model-stage model-${modelState.tone} appearance-${appearanceState.key}`}
+          className={`model-stage model-${modelState.tone} appearance-${appearanceState.key} backdrop-${backdrop}`}
           aria-label={`模型状态：${modelState.label}`}
         >
+          <div className="companion-bar">
+            <label>AI 角色
+              <select aria-label="切换角色" disabled={isReplying} value={character.id} onChange={e => onSwitch(e.target.value)}>
+                <option value="nanyu">南屿</option>
+                <option value="chiyan">迟砚</option>
+              </select>
+            </label>
+            <button type="button" aria-expanded={styling} onClick={() => setStyling(!styling)}>换装与场景</button>
+          </div>
+          {styling && (
+            <section className="styling-panel" aria-label="角色造型">
+              <strong>{companionName} · 虚构 AI 角色</strong>
+              <p>{character.intro}</p>
+              <div role="group" aria-label="换装">
+                {appearanceOptions.map(option => (
+                  <button type="button" key={option.key} aria-pressed={appearanceState.key === option.key}
+                    onClick={() => setAppearance(option.key)}>{option.label}</button>
+                ))}
+              </div>
+              <div role="group" aria-label="场景">
+                {backdrops.map(option => (
+                  <button type="button" key={option.key} aria-pressed={backdrop === option.key}
+                    onClick={() => setBackdrop(option.key)}>{option.label}</button>
+                ))}
+              </div>
+              <div>
+                <button type="button" onClick={() => {
+                  setAppearance(defaultLook);
+                  setBackdrop("original");
+                }}>恢复默认</button>
+                <button type="button" onClick={() => setStyling(false)}>完成</button>
+              </div>
+            </section>
+          )}
           <img src={displayModelSrc} alt={`${companionName} 模型：${modelState.label}`} />
         </section>
 
         <section className="today-panel" aria-labelledby="today-title">
           <div className="section-title">
             <span className="title-mark" />
-            <h1 id="today-title">今日与他</h1>
+            <h1 id="today-title">与{companionName}对话</h1>
           </div>
 
           <div className="today-grid">
@@ -1233,7 +1318,7 @@ function Companion({ scope, account, onActivate }) {
               )}
               {proposal && (
                 <div className="preference-card">
-                  <p>要在本机记住「{proposal.text}」吗？{scope === "guest" && "访客记忆仅在本标签页有效。"}</p>
+                  <p>要在本机记住「{proposal.text}」吗？{!activation?.userId && "访客记忆仅在本标签页有效。"}</p>
                   <button onClick={() => updateMemory(proposal, "short")}>记住 24 小时</button>
                   <button onClick={() => updateMemory(proposal, "long")}>长期记住</button>
                   <button onClick={() => setProposal(null)}>取消</button>
@@ -1306,7 +1391,7 @@ function Companion({ scope, account, onActivate }) {
 
         <div className={`content-grid record-${recordView}`}>
           {activeTab === "record" && recordView === "checkin" && (
-            <Checkin storageKey={"ai-companion.journal:" + JSON.stringify([scope, mockLimit > 0])} onSkip={() => setActiveTab("home")} />
+            <Checkin companionName={companionName} storageKey={"ai-companion.journal:" + JSON.stringify([scope, mockLimit > 0])} onSkip={() => setActiveTab("home")} />
           )}
           {activeTab === "record" && recordView === "voice" && (
             <VoiceDemo onExit={() => setRecordView("memory")} />
@@ -1457,6 +1542,7 @@ function Companion({ scope, account, onActivate }) {
         </div>
 
         <LivingGamePanel
+          companionName={companionName}
           mission={activeLivingMission}
           visibleMissions={visibleLivingMissions}
           livingGame={livingGame}
@@ -1647,7 +1733,7 @@ function Companion({ scope, account, onActivate }) {
         <section className="surface personal-center" aria-labelledby="personal-title">
           <div className="profile-card">
             <div className="profile-avatar">
-              <img src="/assets/model-noble-warm.png" alt={`${companionName} 头像`} />
+              <img src={character.portrait} alt={`${companionName} 头像`} />
             </div>
             <div>
               <p className="profile-kicker">一对一陪伴服务</p>
@@ -1951,9 +2037,9 @@ function Companion({ scope, account, onActivate }) {
           <div className="alarm-backdrop" role="presentation">
             <section className="alarm-card" role="dialog" aria-modal="true" aria-label="今日安排提醒">
               <div className="alarm-figure">
-                <ChibiFigure mood="remind" label="Q 版提醒" />
+                <ChibiFigure companionName={companionName} mood="remind" label="Q 版提醒" />
               </div>
-              <p>{reminderLine(activeReminder)}</p>
+              <p>{reminderLine(activeReminder, companionName)}</p>
               <div className="alarm-actions">
                 <button type="button" onClick={dismissReminder}>
                   我知道了
@@ -1967,7 +2053,7 @@ function Companion({ scope, account, onActivate }) {
         )}
         {actionEffect && (
           <div className={`hug-layer action-${actionEffect.key}`} aria-live="polite" key={actionEffect.stamp}>
-            <ChibiFigure mood={actionEffect.key} label={`Q 版${actionEffect.label}`} />
+            <ChibiFigure companionName={companionName} mood={actionEffect.key} label={`Q 版${actionEffect.label}`} />
             <span className="action-caption">{actionEffect.label === "陪我一会儿" ? "他安静地靠近了你。" : "收到你的心意了。"}</span>
           </div>
         )}
