@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { nextRitual } from "../shared/ritual.js";
+
+test("a ritual respects consent, window, relevance and the per-slot limit", () => {
+  const settings = { enabled: true, morning: "08:00", evening: "21:00" };
+  const now = new Date(2026, 11, 26, 8, 15);
+  const tea = { text: "我喜欢绿茶", topic: "饮品", term: "long", saved: now.getTime() };
+  const music = { ...tea, text: "我喜欢轻音乐", topic: "音乐" };
+  const evening = new Date(2026, 11, 26, 21, 0);
+  assert.equal(nextRitual({ ...settings, enabled: false }, {}, [tea], now), null);
+  assert.equal(nextRitual(settings, {}, [music], now), null);
+  assert.equal(nextRitual(settings, {}, [tea], new Date(2026, 11, 26, 8, 30)), null);
+  const morning = nextRitual(settings, {}, [tea], now);
+  assert.match(morning.text, /绿茶/);
+  assert.equal(nextRitual(settings, { morning: morning.day }, [tea], now), null);
+  const night = nextRitual(settings, { morning: morning.day }, [music], evening);
+  assert.match(night.text, /晚安.*轻音乐/);
+  assert.equal(nextRitual(settings, { morning: morning.day, evening: night.day }, [music], evening), null);
+});

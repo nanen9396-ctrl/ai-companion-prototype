@@ -1,3 +1,4 @@
+import { nextRitual } from "../shared/ritual.js";
 import { feedbackChoices, rateReply } from "../shared/feedback.js";
 import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
 import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
@@ -356,6 +357,66 @@ function Companion({ scope, account, onActivate }) {
   }
 
   const memoryKey = storageKeys.memories + ":confirmed";
+  const ritualKey = "ai-companion.ritual:" + scope + (mockLimit ? ":mock" : "");
+  const [ritual, setRitual] = useState(() => loadStoredValue(ritualKey, { enabled: false }, memoryStore));
+  const [ritualMessage, setRitualMessage] = useState("");
+  const [progress, setProgress] = useState(() => loadStoredValue(ritualKey + ":progress", null, memoryStore));
+  const [ritualError, setRitualError] = useState("");
+
+  function saveRitual(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const next = {
+      enabled: form.elements.enabled.checked,
+      morning: form.elements.morning.value,
+      evening: form.elements.evening.value,
+    };
+    try {
+      memoryStore.setItem(ritualKey, JSON.stringify(next));
+      setRitual(next);
+      setRitualMessage("");
+      setRitualError("");
+    } catch {
+      setRitualError("本地设置未保存。");
+    }
+  }
+
+  function changeProgress(next) {
+    try {
+      if (next === null) memoryStore.removeItem(ritualKey + ":progress");
+      else memoryStore.setItem(ritualKey + ":progress", JSON.stringify(next));
+      setProgress(next);
+    } catch {
+      setRitualError("本地进度未保存。");
+    }
+  }
+
+  useEffect(() => {
+    if (!ritual.enabled || activeTab !== "home" || !navigator.locks) return;
+    let stopped = false;
+    async function check() {
+      if (document.visibilityState !== "visible" || pending.current) return;
+      await navigator.locks.request(ritualKey, () => {
+        if (stopped || document.visibilityState !== "visible" || pending.current) return;
+        const latest = loadStoredValue(ritualKey, {}, memoryStore);
+        const sentKey = ritualKey + ":sent";
+        const sent = loadStoredValue(sentKey, {});
+        const next = nextRitual(latest, sent, readMemories(memoryStore, memoryKey));
+        if (!next) return;
+        localStorage.setItem(sentKey, JSON.stringify({ ...sent, [next.slot]: next.day }));
+        setRitualMessage(next.text);
+      }).catch(() => {});
+    }
+    check();
+    const timer = setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [activeTab, ritual, ritualKey, memoryStore, memoryKey]);
+
   const [confirmed, setConfirmed] = useState([]);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
@@ -976,6 +1037,7 @@ function Companion({ scope, account, onActivate }) {
         fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
+      if (progress !== null && progress < 3) changeProgress(progress + 1);
       if (!isActivated && mockLimit) {
         const current = trialWindow(trial.count ? trial : null);
         const next = { ...current, count: current.count + 1 };
@@ -1093,6 +1155,12 @@ function Companion({ scope, account, onActivate }) {
                   </div>
                 )}
               </div>
+              {ritualMessage && (
+                <div className="preference-card">
+                  <p role="status">{ritualMessage}</p>
+                  <button type="button" onClick={() => setRitualMessage("")}>关闭问候</button>
+                </div>
+              )}
               {proposal && (
                 <div className="preference-card">
                   <p>要在本机记住「{proposal.text}」吗？{scope === "guest" && "访客记忆仅在本标签页有效。"}</p>
@@ -1597,6 +1665,24 @@ function Companion({ scope, account, onActivate }) {
               </button>
             </section>
           )}
+
+          <details>
+            <summary>每日仪式与关系进度</summary>
+            <form className="preference-card" onSubmit={saveRitual}>
+              <label><input type="checkbox" name="enabled" defaultChecked={ritual.enabled} /> 允许在首页显示早晚问候</label>
+              <p>在所选时间起 30 分钟内，页面可见且有相关记忆时显示。每天最多两次。</p>
+              <label>早安 <input type="time" name="morning" defaultValue={ritual.morning || "08:00"} max="11:59" required /></label>
+              <label>晚安 <input type="time" name="evening" defaultValue={ritual.evening || "21:00"} min="12:00" required /></label>
+              <button type="submit">保存问候设置</button>
+            </form>
+            <div className="preference-card">
+              {progress !== null && <p>初识进度 {progress}/3</p>}
+              <button type="button" onClick={() => changeProgress(progress === null ? 0 : null)}>
+                {progress === null ? "开启关系进度" : "关闭并清除关系进度"}
+              </button>
+            </div>
+            {ritualError && <p role="status">{ritualError}</p>}
+          </details>
 
           {isActivated ? (
             <section className="redeem-box activation-bound" aria-label="已绑定激活码">
