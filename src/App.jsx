@@ -151,6 +151,17 @@ const quickActions = [
   { key: "stay", label: "陪我一会儿", memory: "我靠近你，安静地陪了你一会儿", type: "action", icon: Moon },
 ];
 
+function activityHistory(key) {
+  const occurrences = new Map();
+  return loadStoredValue(key, []).map(item => {
+    if (item.id) return item;
+    const signature = JSON.stringify([item.date, item.text]);
+    const index = occurrences.get(signature) || 0;
+    occurrences.set(signature, index + 1);
+    return { ...item, id: "legacy:" + signature + ":" + index };
+  });
+}
+
 function loadStoredValue(key, fallback, storage = localStorage) {
   try {
     const value = storage.getItem(key);
@@ -437,12 +448,7 @@ function Companion({ scope, account, onActivate }) {
     function syncHistory(event) {
       if (event?.key && event.key !== storageKeys.memories) return;
       try {
-        const entries = loadStoredValue(storageKeys.memories, []);
-        if (entries.some(item => !item.id)) {
-          for (const item of entries) item.id ||= crypto.randomUUID();
-          localStorage.setItem(storageKeys.memories, JSON.stringify(entries));
-        }
-        setMemoryItems(entries);
+        setMemoryItems(activityHistory(storageKeys.memories));
       } catch {
         setNotice("无法读取历史记录。");
       }
@@ -532,13 +538,15 @@ function Companion({ scope, account, onActivate }) {
     }
   }
 
-  function updateHistory(transform) {
-    try {
-      const entries = loadStoredValue(storageKeys.memories, []).map(item =>
-        item.id ? item : { ...item, id: crypto.randomUUID() });
-      const next = transform(entries).slice(0, 30);
+  async function updateHistory(transform) {
+    function write() {
+      const next = transform(activityHistory(storageKeys.memories)).slice(0, 30);
       localStorage.setItem(storageKeys.memories, JSON.stringify(next));
       setMemoryItems(next);
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request(storageKeys.memories, write);
+      else write();
     } catch {
       setNotice("本地存储不可用，操作未完成。");
     }

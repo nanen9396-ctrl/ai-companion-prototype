@@ -217,6 +217,7 @@ for (const width of [390, 1440]) {
     assert.equal(posts[0].confirmedPreference, "我喜欢绿茶");
     await page.goto(origin + "/?tab=record&view=memory");
     await page.getByText("删除记录").first().click();
+    await page.getByText("删除记录").nth(1).waitFor({ state: "detached" });
     assert.equal(await page.getByText("删除记录").count(), 1);
     await page.getByText("删除记忆").click();
     await page.goto(origin);
