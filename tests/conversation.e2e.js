@@ -387,4 +387,44 @@ for (const width of [390, 1440]) {
     assert.equal(await button("删除状态").count(), 0);
     assert.ok(!requests.includes("/api/chat"));
   });
+
+  test("local voice demo " + width, async t => {
+    const { page, requests } = await localRecordPage(t, width, "memory");
+    await page.addInitScript(() => {
+      window.voiceCaptureCalls = 0;
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: () => {
+          window.voiceCaptureCalls++;
+          throw new Error("The voice demo must not capture audio");
+        },
+      });
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "模拟语音", exact: true }).click();
+    const panel = page.getByRole("region", { name: "本地模拟语音" });
+    const button = name => panel.getByRole("button", { name, exact: true });
+    const start = button("开始模拟录音");
+    await start.click();
+    await panel.getByRole("status").getByText("正在模拟录音…").waitFor();
+    await button("结束并查看示例转写").click();
+    await panel.getByText(/示例转写 · 今天想聊一聊下雨的声音/).waitFor();
+    await panel.getByText(/示例回复 · 听起来很适合慢下来/).waitFor();
+    const play = button("模拟播放回复");
+    await play.click();
+    await panel.getByRole("status").getByText("正在模拟播放…").waitFor();
+    await play.waitFor();
+    await play.click();
+    await button("停止模拟播放").click();
+    await play.click();
+    await button("清除模拟记录").click();
+    await start.waitFor();
+    assert.equal(await panel.getByText(/示例转写 ·/).count(), 0);
+    await start.click();
+    await button("退出模拟语音").click();
+    assert.equal(await panel.count(), 0);
+    await page.getByRole("button", { name: "模拟语音", exact: true }).click();
+    await start.waitFor();
+    assert.equal(await page.evaluate(() => window.voiceCaptureCalls), 0);
+    assert.ok(!requests.some(path => path.startsWith("/api/")));
+  });
 }
