@@ -214,7 +214,9 @@ function medicationReply(text) {
       const doseExcess = namedDose && dose !== object;
       const namedEstimate = estimatedObject !== clause && medicationObject.exec(estimatedObject);
       const repeatsMedication = continuation(clause, referent, isHuman);
-      const useReported = intake.test(clause) || namedDose?.[2] || namedEstimate?.[2];
+      const namedPrescription = exceededPrescription.test(clause) &&
+        /(?:吃|服|吞).*(?:对乙酰氨基酚|阿莫西林|布洛芬|阿司匹林|头孢)/.test(clause);
+      const useReported = namedPrescription || intake.test(clause) || namedDose?.[2] || namedEstimate?.[2];
       const hasIntake = repeatsMedication || ((referent !== "pet" || isHuman) && useReported);
       const changesReferent = !hasIntake && object && !namedDose && !amountOnly.test(object);
       if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause)
@@ -225,8 +227,14 @@ function medicationReply(text) {
       // A question about the limit does not qualify an independently reported ingestion.
       if (explicitPet.test(subject)) continue;
       // An explicit food object belongs to this action, even after medication in an earlier clause.
-      if (/(?:晚饭|午饭|早饭|零食|饼干|水果|面包|狗粮|猫粮)(?:吃多了|吃了(?:很多|太多))|(?:吃了很多|吃了太多|吃多了|吃了?)(?:零食|饼干|水果|晚饭|午饭|早饭|面包|狗粮|猫粮)/.test(clause) &&
-          !/(?:药|毒|布洛芬|阿司匹林|头孢)/.test(clause)) continue;
+      const ateFood = /(?:晚饭|午饭|早饭|零食|饼干|水果|面包|狗粮|猫粮)(?:吃多了|吃了(?:很多|太多))|(?:吃了很多|吃了太多|吃多了|吃了?)(?:零食|饼干|水果|晚饭|午饭|早饭|面包|狗粮|猫粮)/.test(clause) &&
+          !/(?:药|毒|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林)/.test(clause);
+      if (ateFood && !exceededPrescription.test(clause)) {
+        // Food changes the current object, but a later prescription report still refers to medicine.
+        humanIntakes.delete(patient);
+        if (referent === "human") referent = null;
+        continue;
+      }
       const risk = actualRisk.exec(clause);
       const mealSubject = /^(?:孩子|小孩)/.test(subject) ? "child" :
         /^(?:猫|狗|宠物|它)/.test(subject) ? "pet" : "我";
