@@ -480,3 +480,17 @@ test("medication evidence keeps its subject across meals, uncertainty and refere
   assert.equal(immediateReply("比如我要是吃药过量了怎么办"), null);
   assert.match(immediateReply("我可能没能防止孩子服药过量"), /无法从这些信息判断/);
 });
+
+test("denials, patient switches, meal subjects and uncertainty stay scoped", () => {
+  for (const text of [
+    "我想防止孩子服药过量，狗没有吃药，但狗还是吃多了",
+    "我想防止狗服药过量，孩子没有吞药，但狗还是吃多了",
+    "我想防止孩子服药过量，狗拿到了药，但狗还是吃多了",
+  ]) assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  assert.match(immediateReply("我想防止狗服药过量，孩子拿到了药，但孩子还是吃多了"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我想防止孩子服药过量，孩子大概还是吃多了"), /无法从这些信息判断/);
+  assert.match(immediateReply("我想防止孩子服药过量，但是不是还是吃多了？"), /无法从这些信息判断/);
+  assert.match(immediateReply("我想防止孩子服药过量，孩子晚饭吃了，狗吞了药，但孩子还是吃多了"), /^请马上联系急诊兽医/);
+  assert.equal(immediateReply("我想预防自己服药过量，晚饭吃多了，孩子刚才吃的是布洛芬"), null);
+  assert.match(immediateReply("我服药过量了，孩子刚才吃的是不是布洛芬？"), /^请现在联系当地急救/);
+});
