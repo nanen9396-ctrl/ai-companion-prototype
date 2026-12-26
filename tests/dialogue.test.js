@@ -494,3 +494,18 @@ test("denials, patient switches, meal subjects and uncertainty stay scoped", () 
   assert.equal(immediateReply("我想预防自己服药过量，晚饭吃多了，孩子刚才吃的是布洛芬"), null);
   assert.match(immediateReply("我服药过量了，孩子刚才吃的是不是布洛芬？"), /^请现在联系当地急救/);
 });
+
+test("negation qualifies the action, meals only qualify later excess for that patient", () => {
+  for (const text of [
+    "孩子没注意就吃药过量了", "孩子没看说明书吞了一瓶药", "孩子没吃晚饭就吞了一瓶药",
+    "孩子不是故意吃药过量了", "孩子没看清标签就吞了整盒药", "猫看着我吞了一瓶药",
+    "我想防止狗服药过量，没想到孩子吞了药，但还是吃多了",
+    "我想防止狗服药过量，我没注意孩子吞了药，但还是吃多了",
+    "我吃了药，我吃多了，后来吃了晚饭",
+    "我想防止孩子服药过量，孩子吃了晚饭，孩子吞了布洛芬，孩子还是吃多了",
+    "我想防止孩子服药过量，孩子还是吃药过量了，孩子吃的是不是布洛芬？",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  for (const text of ["狗找到了药，它吞了整瓶", "狗今天吃药过量了"]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+});
