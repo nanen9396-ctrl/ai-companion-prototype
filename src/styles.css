@@ -2981,3 +2981,20 @@ button {
   background: transparent;
   border: 0;
 }
+
+.reply-feedback {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.reply-feedback button {
+  border: 1px solid #ded2e7;
+  border-radius: 9px;
+  padding: 4px 8px;
+  color: #634c72;
+  background: white;
+}
+.reply-feedback button[aria-pressed="true"] {
+  background: #ebe0f3;
+  border-color: #846798;
+}
