@@ -47,21 +47,28 @@ function medicationReply(text) {
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
   const prevention = /(?:预防|防止|避免)(?:自己|再次|不小心|孩子|小孩|宠物|猫|狗){0,3}(?:服药|用药|吃药|服用药物|药物)(?:过量|多了|超过(?:医嘱|规定剂量))/g;
-  const hypothetical = /^(?:请问)?(?:如果|假如|假设|万一|要是)/;
-  const failedPrevention = /(?:没(?:能|有)?|未能)(?:防住|防止|避免|阻止)(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己)?(?:吃药|服药|用药)(?:多了|过量)/;
+  const hypothetical = /^(?:请问[,：:\s]*)?(?:如果|假如|假设|万一|要是)/;
+  const failedPrevention = /(?:(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己))?(?:没(?:能|有)?|未能)(?:防住|防止|避免|阻止)(?:我家|家里|自家)?(孩子|小孩|宠物|猫|狗|自己)?(?:吃药|服药|用药)(?:多了|过量)/g;
+  const doseDoubt = /(?:记不清|不确定)(?:了?$|(?:是不是|是|到底)?(?:只|仅)?(?:吃了|吞了|服了)?(?:只|仅)?(?:几|多少|半[盒瓶板包片粒颗]|[一两二三四五六七八九十\d]+[盒瓶板包片粒颗]))|(?:还是|或者)(?:半|一|两|二|几|\d)[盒瓶板包片粒颗]|不知道(?:吃了|吞了|服了)?(?:几|多少)/;
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
   for (const sentence of text.normalize("NFKC").split(/[。！!;\n]|(?<=\?)/)) {
-    if (!hypothetical.test(sentence.trim())) {
-      const failed = failedPrevention.exec(sentence);
-      const nevertheless = /(?:但|可是)(?:(我家猫|我家狗|宠物|猫|狗|孩子|小孩|我))?(?:还是|却|结果)(?:吃|服)(?:药)?(?:多了|过量了?)$/.exec(sentence.trim());
-      if (failed || (nevertheless && prevention.test(sentence))) {
-        if (/(?:猫|狗|宠物)/.test((failed || nevertheless)[1] || "")) petRisk = true;
-        else overdose = true;
+    const opening = sentence.trim().replace(/^(?:我)?(?:没(?:能|有)?|未能)(?=防住|防止|避免|阻止)/, "");
+    if (!hypothetical.test(opening) && !nonReport.test(opening)) {
+      const parts = sentence.split(",");
+      for (const [index, part] of parts.entries()) {
+        if (hypothetical.test(part.trim()) || /(?:医生|药师)(?:说|提醒)[^。]*(?:如果|假如|万一)/.test(part)) continue;
+        const patients = [...part.matchAll(failedPrevention)].map(([, before, after]) => after || before);
+        const nevertheless = /(?:但|可是)(?:(我家猫|我家狗|宠物|猫|狗|孩子|小孩|我))?(?:为什么)?(?:还是|却|结果)(?:吃|服)(?:药)?(?:多了|过量了?)\??$/.exec(part.trim());
+        if (nevertheless && prevention.test([parts[index - 1], part].join(","))) patients.push(nevertheless[1]);
+        prevention.lastIndex = 0;
+        for (const patient of patients) {
+          if (/(?:猫|狗|宠物)/.test(patient || "")) petRisk = true;
+          else overdose = true;
+        }
       }
     }
-    prevention.lastIndex = 0;
     let hadHumanIntake = false;
     let referent = null;
     // Check the scope of a conditional before separating actions joined by 但.
@@ -105,7 +112,7 @@ function medicationReply(text) {
       const risk = actualRisk.exec(clause);
       const confirmedAmount = risk && /了(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)$/.test(risk[0]) &&
         !uncertain.test(clause.slice(0, risk.index)) &&
-        !/(?:记不清|不确定)(?:了?$|(?:是不是|是|到底)?(?:吃了|吞了|服了)?(?:几|多少|[一两二三四五六七八九十\d]+[盒瓶板包片粒颗]))|(?:还是|或者)(?:一|两|二|几|\d)[盒瓶板包片粒颗]|不知道(?:吃了|吞了|服了)?(?:几|多少)/.test(clause.slice(risk.index + risk[0].length));
+        !doseDoubt.test(clause.slice(risk.index + risk[0].length));
       if (((referent !== "pet" || isHuman) && (medicationExcess.test(clause) ||
             ((hadHumanIntake || hasIntake) && exceededPrescription.test(clause)))) ||
           (!changesReferent && (referent === "human" || hasIntake) && (doseExcess || risk || reported.test(clause)))) {

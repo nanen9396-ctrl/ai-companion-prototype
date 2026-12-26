@@ -369,4 +369,15 @@ test("failed prevention distinguishes conditional, human and pet reports", () =>
   assert.match(immediateReply("我没能阻止孩子服药过量"), /^请现在联系当地急救/);
   assert.match(immediateReply("我没能防止我家狗服药过量"), /^请马上联系急诊兽医/);
   assert.match(immediateReply("我想预防服药过量但我家狗还是吃多了"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我想预防服药过量但我还是吃多了？"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我家狗没能避免服药过量"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我没能防止狗服药过量，我也没能阻止孩子服药过量"), /^请现在联系当地急救.*急诊兽医/s);
+  assert.equal(immediateReply("请问，如果我没能防止孩子服药过量怎么办？"), null);
+  assert.equal(immediateReply("医生说如果我没能防止孩子服药过量就联系急救"), null);
+});
+
+test("alternative stated amounts include partial containers and single tablets", () => {
+  for (const text of ["我吞了一瓶药不确定是不是只吞了一片", "我吞了整瓶药不确定是整瓶还是半瓶"]) {
+    assert.match(immediateReply(text), /无法从这些信息判断/, text);
+  }
 });
