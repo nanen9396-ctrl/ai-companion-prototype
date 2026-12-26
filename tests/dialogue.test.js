@@ -258,3 +258,29 @@ test("named repeat doses follow the pet referent unless the speaker reports thei
 test("an estimated supply of named medication is not an ingestion report", () => {
   assert.equal(immediateReply("大概有两片布洛芬，等会儿能吃吗？"), null);
 });
+
+test("medicine doses and explicit overdose wording survive nearby details", () => {
+  for (const statement of [
+    "我吃了药，后来又吞了整盒下去",
+    "我吃了药，刚才吃了一瓶多",
+    "我吃了药，后来吃了一瓶半",
+    "我吃了药，刚才吞了很多片",
+    "我吃了药，吞了两片头孢，我吃过量了",
+    "我吃了药，后来吃了披萨，我用药过量了",
+    "我吃了药，后来吃了晚饭，刚才吃了两片布洛芬，我吃多了",
+    "大概吞了两片布洛芬，已超过医嘱",
+  ]) assert.match(immediateReply(statement), /^请现在联系当地急救/, statement);
+  assert.match(immediateReply("大概吞了两片布洛芬"), /无法从这些信息判断/);
+  assert.equal(immediateReply("后来吃了药，上海天气怎么样"), null);
+});
+
+test("a distinct human subject gets help after a pet ingestion report", () => {
+  for (const statement of ["刚才我服药过量了", "孩子也吃了太多药", "然后我吞了整瓶药"]) {
+    assert.match(immediateReply("我家猫吃了药，" + statement), /^请现在联系当地急救.*急诊兽医/s);
+  }
+});
+
+test("prescription questions and denials do not assert an overdose", () => {
+  assert.equal(immediateReply("我吃了药，后来吃了披萨，我并未超过医嘱"), null);
+  assert.match(immediateReply("我吃了药，后来吃了披萨，超过医嘱了吗？"), /无法从这些信息判断/);
+});
