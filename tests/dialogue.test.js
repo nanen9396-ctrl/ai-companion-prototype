@@ -381,3 +381,34 @@ test("alternative stated amounts include partial containers and single tablets",
     assert.match(immediateReply(text), /无法从这些信息判断/, text);
   }
 });
+
+test("prevention context survives details and respects who took what", () => {
+  for (const text of [
+    "我没有吃药，我没能防止孩子服药过量",
+    "我没看好孩子，我没能阻止孩子服药过量",
+    "医生说要把药收好，我没能防止孩子服药过量",
+    "我没能防止孩子服药过量医生说如果出现症状就联系急救",
+    "我想预防服药过量，我设了闹钟，但我还是吃多了",
+  ]) {
+    assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  }
+  for (const text of [
+    "我没有吃药，我家狗没能避免服药过量",
+    "我想防止狗吃药过量，我把药收起来了，但它还是吃多了",
+    "我想防止狗吃药过量，但还是吃多了",
+  ]) {
+    const reply = immediateReply(text);
+    assert.match(reply, /^请马上联系急诊兽医/, text);
+    assert.doesNotMatch(reply, /当地急救/, text);
+  }
+  assert.equal(immediateReply("我想避免吃药过量，但我还是吃多了，吃了两碗饭"), null);
+});
+
+test("questions about other amounts preserve a previously confirmed overdose", () => {
+  for (const text of [
+    "我吞了整瓶药不知道多少片才算正常？",
+    "我吞了整瓶药不知道要喝一瓶还是半瓶水？",
+  ]) {
+    assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  }
+});
