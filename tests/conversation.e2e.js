@@ -297,3 +297,49 @@ for (const width of [390, 1440]) {
     await page.getByText("暂无已确认的记忆。").waitFor();
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`two optional fiction paths ${width}`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+    t.after(() => context.close());
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin || url.pathname.startsWith("/api/")) return route.abort();
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(origin + "/?tab=record&view=story");
+    for (const title of ["南屿 · 雨天咖啡馆", "南屿 · 深夜便利店"]) {
+      await page.getByRole("button", { name: title }).click();
+      const story = page.getByRole("region", { name: "虚构分支故事" });
+      await story.getByText(/AI 虚构情境/).waitFor();
+      const panel = story.locator(".story-scene");
+      const choices = panel.locator("button");
+      const start = await panel.locator("p").innerText();
+      const routes = [];
+      const endings = [];
+      for (const first of [0, 1]) {
+        await choices.nth(first).click();
+        routes.push(await choices.first().innerText());
+        for (let step = 1; step < 10; step++) await choices.first().click();
+        assert.equal(await choices.count(), 2);
+        endings.push(await panel.locator("p").innerText());
+        await story.getByRole("button", { name: "重新开始" }).click();
+        assert.equal(await panel.locator("p").innerText(), start);
+      }
+      assert.notEqual(routes[0], routes[1]);
+      assert.notEqual(endings[0], endings[1]);
+      if (title.includes("便利店")) {
+        for (let step = 0; step < 4; step++) await choices.first().click();
+        await story.getByText("关上故事", { exact: true }).click();
+      } else {
+        await choices.first().click();
+        await story.getByText("退出故事").click();
+      }
+      await story.getByRole("button", { name: title }).waitFor();
+      assert.equal(await panel.count(), 0);
+    }
+    await page.reload();
+    await page.getByRole("button", { name: "南屿 · 雨天咖啡馆" }).waitFor();
+  });
+}
