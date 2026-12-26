@@ -8,6 +8,8 @@ const dayParts = [
 export function nextRitual(settings, sent, memories, now = new Date()) {
   if (!settings?.enabled) return null;
   const minute = now.getHours() * 60 + now.getMinutes();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-");
+  if ((sent?.displayed?.[today] || 0) >= 2) return null;
   for (const part of dayParts) {
     const time = settings[part.name];
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) continue;
@@ -22,7 +24,7 @@ export function nextRitual(settings, sent, memories, now = new Date()) {
     const withinWindow = afterMidnight || (minute >= start && minute < start + 30);
     if (!withinWindow || sent?.[part.name] === day) continue;
     const memory = relevantMemory(memories, part.topic, now.getTime());
-    if (memory) return { day, slot: part.name, text: part.greeting + "。你之前确认过「" + memory.text + "」。" };
+    if (memory) return { day, delivered: today, slot: part.name, text: part.greeting + "。你之前确认过「" + memory.text + "」。" };
   }
   return null;
 }

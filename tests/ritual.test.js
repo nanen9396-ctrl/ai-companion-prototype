@@ -29,3 +29,18 @@ test("late evening windows continue after midnight under the previous day's slot
   assert.equal(nextRitual(settings, { evening: event.day }, [music], after), null);
   assert.equal(nextRitual(settings, {}, [music], new Date(2026, 11, 27, 0, 15)), null);
 });
+
+test("a late greeting counts toward the day when it is actually shown", () => {
+  const now = new Date(2026, 11, 27, 0, 5);
+  const tea = { text: "我喜欢绿茶", topic: "饮品", term: "long", saved: now.getTime() };
+  const music = { text: "我喜欢轻音乐", topic: "音乐", term: "long", saved: now.getTime() };
+  const settings = { enabled: true, morning: "08:00", evening: "23:45" };
+  const late = nextRitual(settings, {}, [tea, music], now);
+  assert.equal(late.delivered, "2026-12-27");
+  const sent = { evening: late.day, displayed: { [late.delivered]: 1 } };
+  const morning = nextRitual(settings, sent, [tea, music], new Date(2026, 11, 27, 8, 2));
+  assert.equal(morning.slot, "morning");
+  sent.morning = morning.day;
+  sent.displayed[morning.delivered] += 1;
+  assert.equal(nextRitual(settings, sent, [tea, music], new Date(2026, 11, 27, 23, 50)), null);
+});

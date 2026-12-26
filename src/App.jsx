@@ -403,7 +403,10 @@ function Companion({ scope, account, onActivate }) {
         const sent = loadStoredValue(sentKey, {});
         const next = nextRitual(latest, sent, readMemories(memoryStore, memoryKey));
         if (!next) return;
-        localStorage.setItem(sentKey, JSON.stringify({ ...sent, [next.slot]: next.day }));
+        localStorage.setItem(sentKey, JSON.stringify({
+          ...sent, [next.slot]: next.day,
+          displayed: { [next.delivered]: (sent.displayed?.[next.delivered] || 0) + 1 },
+        }));
         setRitualMessage(next.text);
       }).catch(() => {});
     }
