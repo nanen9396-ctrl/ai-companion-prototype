@@ -654,3 +654,9 @@ test("time phrases, poison food and only completed snacks scope actual intake", 
   assert.match(immediateReply("我想防止自己服药过量，计划吃水果，但还是吃多了"), /^请现在联系当地急救/);
   assert.equal(immediateReply("我吃了药，我又多吃了几块饼干，我吃多了"), null);
 });
+
+test("eyewitness pill-box reports and completed extra food remain patient-specific", () => {
+  assert.match(immediateReply("我看见狗从药盒吃了药"), /^请马上联系急诊兽医/);
+  assert.equal(immediateReply("我吃了药，饼干好吃又吃了几块，后来吃多了"), null);
+  assert.match(immediateReply("我吃了药，饼干好吃又吃了几块，后来又吞了一瓶"), /^请现在联系当地急救/);
+});
