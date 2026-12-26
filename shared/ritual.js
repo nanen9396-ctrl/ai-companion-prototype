@@ -7,7 +7,6 @@ const dayParts = [
 
 export function nextRitual(settings, sent, memories, now = new Date()) {
   if (!settings?.enabled) return null;
-  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-");
   const minute = now.getHours() * 60 + now.getMinutes();
   for (const part of dayParts) {
     const time = settings[part.name];
@@ -15,7 +14,13 @@ export function nextRitual(settings, sent, memories, now = new Date()) {
     const [hour, minutes] = time.split(":").map(Number);
     const start = hour * 60 + minutes;
     if ((part.name === "morning" && hour >= 12) || (part.name === "evening" && hour < 12)) continue;
-    if (minute < start || minute >= start + 30 || sent?.[part.name] === day) continue;
+    const afterMidnight = part.name === "evening" && start + 30 > 1440 && minute < start + 30 - 1440;
+    const dayDate = afterMidnight
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+      : now;
+    const day = [dayDate.getFullYear(), dayDate.getMonth() + 1, dayDate.getDate()].join("-");
+    const withinWindow = afterMidnight || (minute >= start && minute < start + 30);
+    if (!withinWindow || sent?.[part.name] === day) continue;
     const memory = relevantMemory(memories, part.topic, now.getTime());
     if (memory) return { day, slot: part.name, text: part.greeting + "。你之前确认过「" + memory.text + "」。" };
   }

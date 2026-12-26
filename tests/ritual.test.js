@@ -18,3 +18,14 @@ test("a ritual respects consent, window, relevance and the per-slot limit", () =
   assert.match(night.text, /晚安.*轻音乐/);
   assert.equal(nextRitual(settings, { morning: morning.day, evening: night.day }, [music], evening), null);
 });
+
+test("late evening windows continue after midnight under the previous day's slot", () => {
+  const settings = { enabled: true, evening: "23:45" };
+  const saved = new Date(2026, 11, 26, 22, 0).getTime();
+  const music = { text: "我喜欢轻音乐", topic: "音乐", term: "long", saved };
+  const after = new Date(2026, 11, 27, 0, 5);
+  const event = nextRitual(settings, {}, [music], after);
+  assert.equal(event.day, "2026-12-26");
+  assert.equal(nextRitual(settings, { evening: event.day }, [music], after), null);
+  assert.equal(nextRitual(settings, {}, [music], new Date(2026, 11, 27, 0, 15)), null);
+});

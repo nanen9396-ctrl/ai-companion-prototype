@@ -1037,7 +1037,14 @@ function Companion({ scope, account, onActivate }) {
         fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
-      if (progress !== null && progress < 3) changeProgress(progress + 1);
+      const progressKey = ritualKey + ":progress";
+      const advance = () => {
+        const latest = loadStoredValue(progressKey, null, memoryStore);
+        if (latest === null || latest >= 3) return;
+        changeProgress(latest + 1);
+      };
+      if (navigator.locks) await navigator.locks.request(progressKey, advance);
+      else advance();
       if (!isActivated && mockLimit) {
         const current = trialWindow(trial.count ? trial : null);
         const next = { ...current, count: current.count + 1 };
