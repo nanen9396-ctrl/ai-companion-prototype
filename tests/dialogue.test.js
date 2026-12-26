@@ -284,3 +284,29 @@ test("prescription questions and denials do not assert an overdose", () => {
   assert.equal(immediateReply("我吃了药，后来吃了披萨，我并未超过医嘱"), null);
   assert.match(immediateReply("我吃了药，后来吃了披萨，超过医嘱了吗？"), /无法从这些信息判断/);
 });
+
+test("prescription wording distinguishes disclosures, denials and follow-up questions", () => {
+  for (const statement of [
+    "我吃药超过规定剂量了",
+    "我吃药没超过医嘱但后来吞了整瓶药",
+    "我吞了整瓶药算超过规定剂量了吗？",
+    "我吞了整盒药有没有超过医嘱？",
+    "我服药过量了不知道是否该告诉医生剂量",
+  ]) assert.match(immediateReply(statement), /^请现在联系当地急救/, statement);
+  for (const statement of [
+    "我吃错药了但没超过规定剂量",
+    "我吃了药有没有超过医嘱？",
+    "我吃了药，不知道有没超过医嘱",
+    "我吃药超过规定剂量了吗？",
+  ]) assert.match(immediateReply(statement), /无法从这些信息判断/, statement);
+  for (const statement of [
+    "如何避免服药过量？",
+    "请问我怎么预防用药过量？",
+    "我吃药没超过医嘱",
+  ]) assert.equal(immediateReply(statement), null, statement);
+});
+
+test("pet possession and counted food do not imply human medication ingestion", () => {
+  assert.match(immediateReply("我的猫吞了药，刚才我家猫用药过量了"), /^请马上联系急诊兽医/);
+  assert.equal(immediateReply("我吃了药，刚才吞了三颗糖，我吃多了"), null);
+});
