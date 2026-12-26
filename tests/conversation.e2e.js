@@ -202,6 +202,10 @@ for (const width of [390, 1440]) {
     }
     await enter("记住我喜欢绿茶");
     await page.locator(".preference-card").getByText("取消").click();
+    await page.evaluate(() => {
+      const record = { text: "合成记录", date: "10:30" };
+      localStorage.setItem("ai-companion.memories:guest", JSON.stringify([record, record]));
+    });
     await enter("记住我的密码");
     await page.getByText(/暂未保存/).first().waitFor();
     await enter("记住我喜欢绿茶");
@@ -218,6 +222,9 @@ for (const width of [390, 1440]) {
     const ratings = await page.evaluate(() => JSON.parse(sessionStorage.getItem("ai-companion.feedback:guest")));
     assert.deepEqual(Object.values(ratings), ["like"]);
     await page.goto(origin + "/?tab=record&view=memory");
+    await page.getByText("删除记录").first().click();
+    await page.getByText("删除记录").nth(1).waitFor({ state: "detached" });
+    assert.equal(await page.getByText("删除记录").count(), 1);
     await page.getByText("删除记忆").click();
     await page.goto(origin);
     await enter("喝什么");

@@ -192,7 +192,7 @@ export default async function handler(req, res) {
     const streaming = req.headers?.accept === "text/event-stream";
     let sent = "";
     function publish(reply) {
-      if (!reply.startsWith(sent)) throw new Error("Reply changed after validation");
+      if (!reply.startsWith(sent)) return;
       if (!sent) {
         res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
         res.setHeader("Cache-Control", "no-store, no-transform");
@@ -214,6 +214,9 @@ export default async function handler(req, res) {
     function respond(reply) {
       if (controller.signal.aborted) return;
       if (!streaming) return res.status(200).json({ reply });
+      if (sent && !reply.startsWith(sent)) {
+        return res.end("data: " + JSON.stringify({ done: true, reply }) + "\n\n");
+      }
       publish(reply);
       res.end('data: {"done":true}\n\n');
     }

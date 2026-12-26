@@ -7,8 +7,7 @@ export function rateReply(store, key, turnId, choice) {
   }
   const previous = JSON.parse(store.getItem(key) || "{}");
   if (previous[turnId] === choice) return previous;
-  const tail = Object.entries(previous).filter(([id]) => id !== turnId).slice(-79);
-  const next = { ...Object.fromEntries(tail), [turnId]: choice };
+  const next = { ...previous, [turnId]: choice };
   store.setItem(key, JSON.stringify(next));
   return next;
 }

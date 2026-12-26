@@ -154,6 +154,17 @@ const quickActions = [
   { key: "stay", label: "陪我一会儿", memory: "我靠近你，安静地陪了你一会儿", type: "action", icon: Moon },
 ];
 
+function activityHistory(key) {
+  const occurrences = new Map();
+  return loadStoredValue(key, []).map(item => {
+    if (item.id) return item;
+    const signature = JSON.stringify([item.date, item.text]);
+    const index = occurrences.get(signature) || 0;
+    occurrences.set(signature, index + 1);
+    return { ...item, id: "legacy:" + signature + ":" + index };
+  });
+}
+
 function loadStoredValue(key, fallback, storage = localStorage) {
   try {
     const value = storage.getItem(key);
@@ -303,13 +314,18 @@ export function App() {
 
 function Companion({ scope, account, onActivate }) {
   const { activation } = account;
+  const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const storageKeys = useMemo(() => {
     const keys = { ...baseKeys };
     for (const name of ["messages", "memories", "preferences", "userProfile", "notifications"]) {
       keys[name] += `:${scope}`;
     }
+    if (mockLimit) {
+      keys.messages += ":mock";
+      keys.memories += ":mock";
+    }
     return keys;
-  }, [scope]);
+  }, [scope, mockLimit]);
   const pending = useRef(null);
   const [partial, setPartial] = useState("");
   useEffect(() => () => pending.current?.abort(), []);
@@ -423,7 +439,7 @@ function Companion({ scope, account, onActivate }) {
   const [confirmed, setConfirmed] = useState([]);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
-  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, []));
+  const [memoryItems, setMemoryItems] = useState([]);
   useEffect(() => {
     function refresh() {
       try {
@@ -448,7 +464,6 @@ function Companion({ scope, account, onActivate }) {
   const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
   const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
   const [userProfile, setUserProfile] = useState(() => account.profile || loadStoredValue(storageKeys.userProfile, null));
-  const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const trialKey = "ai-companion.mockTrial";
   const [trial, setTrial] = useState(() => trialWindow(mockLimit && loadStoredValue(trialKey, null, sessionStorage)));
   useEffect(() => {
@@ -532,8 +547,18 @@ function Companion({ scope, account, onActivate }) {
   }, [messages]);
 
   useEffect(() => {
-    localStorage.setItem(storageKeys.memories, JSON.stringify(memoryItems.slice(0, 30)));
-  }, [memoryItems]);
+    function syncHistory(event) {
+      if (event?.key && event.key !== storageKeys.memories) return;
+      try {
+        setMemoryItems(activityHistory(storageKeys.memories));
+      } catch {
+        setNotice("无法读取历史记录。");
+      }
+    }
+    syncHistory();
+    window.addEventListener("storage", syncHistory);
+    return () => window.removeEventListener("storage", syncHistory);
+  }, [storageKeys.memories]);
 
   useEffect(() => {
     localStorage.setItem(storageKeys.notifications, JSON.stringify(notifications.slice(0, 30)));
@@ -615,8 +640,22 @@ function Companion({ scope, account, onActivate }) {
     }
   }
 
+  async function updateHistory(transform) {
+    function write() {
+      const next = transform(activityHistory(storageKeys.memories)).slice(0, 30);
+      localStorage.setItem(storageKeys.memories, JSON.stringify(next));
+      setMemoryItems(next);
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request(storageKeys.memories, write);
+      else write();
+    } catch {
+      setNotice("本地存储不可用，操作未完成。");
+    }
+  }
+
   function addTimelineMemory(text) {
-    setMemoryItems((current) => [{ date: `刚刚 ${nowLabel()}`, text }, ...current].slice(0, 12));
+    updateHistory(current => [{ id: crypto.randomUUID(), date: `刚刚 ${nowLabel()}`, text }, ...current]);
   }
 
   function refreshLivingMissions(roomId = livingGame.activeRoom) {
@@ -1265,12 +1304,12 @@ function Companion({ scope, account, onActivate }) {
             {notice && <p role="status">{notice}</p>}
             <h3>活动与历史记录</h3>
             <ol>
-              {memoryItems.map((item, index) => (
-                <li key={`${item.date}-${item.text}`}>
+              {memoryItems.map((item) => (
+                <li key={item.id}>
                   <span className="timeline-dot" />
                   <time>{item.date}</time>
                   <p>{item.text}</p>
-                  <button className="link-button" onClick={() => setMemoryItems(items => items.filter((_, i) => i !== index))}>删除记录</button>
+                  <button className="link-button" onClick={() => updateHistory(items => items.filter(other => other.id !== item.id))}>删除记录</button>
                 </li>
               ))}
             </ol>

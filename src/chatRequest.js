@@ -18,7 +18,7 @@ async function readEvents(response, signal, onProgress) {
           .map(line => line.slice(5).trimStart()).join("\n");
         if (!data) continue;
         const event = JSON.parse(data);
-        if (event.done === true) return { ...event, reply };
+        if (event.done === true) return { ...event, reply: event.reply ?? reply };
         if (typeof event.delta !== "string" || reply.length + event.delta.length > 16000) {
           throw new SyntaxError();
         }
@@ -35,7 +35,10 @@ async function readEvents(response, signal, onProgress) {
 
 export async function requestChat(payload, { headers = {}, timeoutMs = 30000, signal, onProgress } = {}) {
   const controller = new AbortController();
-  const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+  const requestSignal = controller.signal;
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   let data;
@@ -49,7 +52,7 @@ export async function requestChat(payload, { headers = {}, timeoutMs = 30000, si
     data = response.ok && response.headers.get("content-type")?.startsWith("text/event-stream")
       ? await readEvents(response, requestSignal, onProgress)
       : await response.json();
-    requestSignal.throwIfAborted();
+    if (requestSignal.aborted) throw new Error("Aborted");
   } catch (error) {
     if (signal?.aborted) throw new Error("已停止接收，暂时无法确认结果。");
     if (controller.signal.aborted) {
@@ -65,6 +68,7 @@ export async function requestChat(payload, { headers = {}, timeoutMs = 30000, si
     }
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
   }
 
   if (!response.ok) {
