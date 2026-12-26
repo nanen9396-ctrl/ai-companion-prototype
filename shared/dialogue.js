@@ -58,7 +58,10 @@ function medicationReply(text) {
   const reports = text.normalize("NFKC")
     .replace(/(?:医生|药师|网上有人)(?:说|提醒|问)[: ]*[“「"][^”」"]*[”」"]/g, "。")
     .replace(/(?:医生|药师)(?:说|提醒)[^,。!?;\n]*/g, "。");
+  let previousIntake;
   for (const sentence of reports.split(/[。！!;\n]|(?<=\?)/)) {
+    const preceding = previousIntake;
+    previousIntake = undefined;
     if (/^(?:请问[, ]*)?(?:比如|例如|举例|网上|假设一下)/.test(sentence.trim())) continue;
     const parts = sentence.split(",").map(part => part.trim());
     if (!hypothetical.test(sentence.trim())) {
@@ -92,10 +95,21 @@ function medicationReply(text) {
       }
     }
     // The follow-up must identify this intake, not a new or proposed dose.
-    const linked = /^(?:我|孩子|小孩)?(?:刚才|刚|已经|可能|好像|不小心){0,4}(?:吃|服用?|吞)过量了?[, ]*(?:我?(?:刚才|这次|刚刚|刚)?(?:吃|吞|服用?)的(?:是)?|这(?:个|种)?药|这次(?:吃了|服用的是))[^,?]{0,8}(?:药|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林)/.exec(sentence.trim());
-    if (linked) {
-      if (uncertain.test(linked[0])) humanAdvice = UNCERTAIN_INGESTION;
-      else overdose = true;
+    const excessReport = /^(我|孩子|小孩)?(?:刚才|刚|已经|可能|好像|不小心){0,4}(?:吃|服用?|吞)(?:过量了?|多了)$/;
+    const current = excessReport.exec(parts[0]);
+    if (current && parts.length === 1) previousIntake = current;
+    const intakeReport = current || preceding;
+    const detail = current ? parts[1] : parts[0];
+    if (intakeReport && detail) {
+      const clarification = /^(我|孩子|小孩)?(?:刚才|这次|刚刚|刚)?(?:吃|吞|服用?)(?:的是不是|的是?|了)(?:可能是|好像是)?(?:药(?!盒|瓶|袋)|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林|安眠药)/.exec(detail);
+      const subject = intakeReport[1] || "我";
+      const samePatient = clarification && (!clarification[1] || clarification[1] === subject);
+      const refersBack = /的|这次/.test(clarification?.[0] || "");
+      if (samePatient && refersBack) {
+        if (uncertain.test(intakeReport[0] + clarification[0]) || /[吗么]\?$/.test(detail)) {
+          humanAdvice = UNCERTAIN_INGESTION;
+        } else overdose = true;
+      }
     }
     let hadHumanIntake = false;
     let referent = null;
