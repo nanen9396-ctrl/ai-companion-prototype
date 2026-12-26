@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { goals, moods, readJournal, routines, saveJournal } from "../shared/checkin.js";
 
-export default function Checkin({ storageKey, onSkip }) {
+export default function Checkin({ companionName, storageKey, onSkip }) {
   const [mood, setMood] = useState("");
   const [routine, setRoutine] = useState("");
   const [status, setStatus] = useState("");
@@ -58,7 +58,7 @@ export default function Checkin({ storageKey, onSkip }) {
           </div>
         );
       })}
-      <h2>与南屿的共同目标</h2>
+      <h2>与{companionName}的共同目标</h2>
       <p>选一个想试的小目标，哪天想起来就记一次。</p>
       {journal && !journal.goal && goals.map(goal => (
         <button key={goal} onClick={() => change({ type: "goal", goal }, "目标已开启")}>{goal}</button>

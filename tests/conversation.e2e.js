@@ -428,3 +428,104 @@ for (const width of [390, 1440]) {
     assert.ok(!requests.some(path => path.startsWith("/api/")));
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`companion conversation and memory separation ${width}`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+    t.after(() => context.close());
+    const posts = [];
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname === "/api/chat") posts.push(route.request().postDataJSON());
+      return route.fulfill({ json: { reply: "合成回复" } });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    await page.goto(origin);
+    const picker = page.getByLabel("切换角色");
+    const input = page.locator(".composer input");
+    async function enter(text) {
+      await input.fill(text);
+      await input.press("Enter");
+      if (text.startsWith("记住")) await page.getByText("长期记住").click();
+      else await page.locator(".composer input:enabled").waitFor();
+    }
+    assert.equal(await picker.inputValue(), "nanyu");
+    await enter("记住我喜欢绿茶");
+    await enter("南屿喝什么");
+    assert.equal(posts[0].confirmedPreference, "我喜欢绿茶");
+    await picker.selectOption("chiyan");
+    assert.equal(await page.locator(".chat-window .message").count(), 0);
+    await enter("迟砚喝什么");
+    assert.equal(posts[1].characterId, "chiyan");
+    assert.equal(posts[1].messages.length, 1);
+    assert.equal(posts[1].confirmedPreference, undefined);
+    await enter("记住我喜欢咖啡");
+    await page.reload();
+    assert.equal(await picker.inputValue(), "chiyan");
+    await enter("喝什么好");
+    assert.equal(posts[2].confirmedPreference, "我喜欢咖啡");
+    assert.deepEqual(posts[2].messages.map(m => m.content), ["迟砚喝什么", "合成回复", "喝什么好"]);
+    await picker.selectOption("nanyu");
+    await enter("喝什么呢");
+    assert.equal(posts[3].confirmedPreference, "我喜欢绿茶");
+    assert.deepEqual(posts[3].messages.map(m => m.content), ["南屿喝什么", "合成回复", "喝什么呢"]);
+    assert.equal(await page.evaluate(() => Number(localStorage.getItem("ai-companion.freeMessagesSent"))), 4);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`outfit and background persistence and reset ${width}`, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+    t.after(() => context.close());
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin && !url.pathname.startsWith("/api/") ? route.continue() : route.abort();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    await page.goto(origin);
+    const picker = page.getByLabel("切换角色");
+    const stage = page.locator(".model-stage");
+    const click = name => stage.getByRole("button", { name, exact: true }).click();
+    async function check(image, scene) {
+      const portrait = stage.locator("img");
+      await portrait.evaluate(img => img.decode());
+      assert.equal(await portrait.getAttribute("src"), "/assets/" + image + ".png");
+      const css = await stage.evaluate(el => window.getComputedStyle(el).backgroundImage);
+      if (scene) {
+        assert.ok(css.includes(scene));
+        await stage.evaluate(async (_, asset) => {
+          const background = new window.Image();
+          background.src = "/assets/" + asset + ".png";
+          await background.decode();
+        }, scene);
+      } else assert.ok(!css.includes("url("));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    }
+    await check("smart-butler-xiaxiaoyin");
+    await click("换装与场景");
+    await click("月夜贵族");
+    await click("日光客厅");
+    await click("完成");
+    await check("model-noble-hero", "living-house-day");
+    await picker.selectOption("chiyan");
+    await check("model-listening");
+    await click("换装与场景");
+    await click("叠穿马甲");
+    await click("夜色厨房");
+    await page.reload();
+    await check("model-concern", "living-kitchen");
+    await click("换装与场景");
+    await click("恢复默认");
+    await check("model-listening");
+    await picker.selectOption("nanyu");
+    await check("model-noble-hero", "living-house-day");
+    await click("换装与场景");
+    await click("恢复默认");
+    await page.reload();
+    await check("smart-butler-xiaxiaoyin");
+  });
+}
