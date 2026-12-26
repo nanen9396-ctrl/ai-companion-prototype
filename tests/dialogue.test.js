@@ -310,3 +310,11 @@ test("pet possession and counted food do not imply human medication ingestion", 
   assert.match(immediateReply("我的猫吞了药，刚才我家猫用药过量了"), /^请马上联系急诊兽医/);
   assert.equal(immediateReply("我吃了药，刚才吞了三颗糖，我吃多了"), null);
 });
+
+test("counted medication details preserve context for an explicit excess", () => {
+  for (const detail of ["三片下去，我吃过量了", "两片阿莫西林，我吃多了", "两片氯硝西泮，我吃过量了", "两片吃多了", "两片过量了"]) {
+    assert.match(immediateReply("我吃了药，刚才吞了" + detail), /^请现在联系当地急救/, detail);
+  }
+  assert.equal(immediateReply("我吃了药，刚才吞了三片下去"), null);
+  assert.equal(immediateReply("我吃了药，刚才吞了三颗糖吃多了"), null);
+});
