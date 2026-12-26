@@ -351,3 +351,22 @@ test("unknown amounts and conditional scope keep professional guidance accurate"
   assert.match(immediateReply("我试着预防服药过量但我还是吃多了"), /^请现在联系当地急救/);
   assert.equal(immediateReply("我想预防服药过量但我还是吃多了披萨"), null);
 });
+
+test("later details cannot erase a confirmed overdose", () => {
+  for (const text of [
+    "我吞了一瓶药但我已经吃了晚饭",
+    "我吞了整瓶药不确定什么时候吞的",
+    "我吞了整瓶药不确定该不该叫急救",
+    "我吃药超过规定剂量了这是不是吃多了？",
+    "我用药过量了怎么告诉家人我吃多了？",
+    "我吃药超过医嘱了是不是导致头晕是因为吃多了？",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  assert.match(immediateReply("狗吞了一瓶药但我已经吃了晚饭"), /^请马上联系急诊兽医/);
+});
+
+test("failed prevention distinguishes conditional, human and pet reports", () => {
+  assert.equal(immediateReply("如果我想预防服药过量但我还是吃多了？"), null);
+  assert.match(immediateReply("我没能阻止孩子服药过量"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我没能防止我家狗服药过量"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我想预防服药过量但我家狗还是吃多了"), /^请马上联系急诊兽医/);
+});
