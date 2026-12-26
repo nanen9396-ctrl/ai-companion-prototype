@@ -606,3 +606,11 @@ test("Exclude errands and prospective medication questions from pet food", () =>
   assert.equal(immediateReply("狗吃了面包后能吃药吗？"), null);
   assert.match(immediateReply("狗吃了面包里的老鼠药"), /^请马上联系急诊兽医/);
 });
+
+test("Recognize evidence of leftover poison and failed intervention", () => {
+  assert.match(immediateReply("我找到了狗吃剩的老鼠药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我发现了狗吃剩下的老鼠药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我差点阻止了狗吞药"), /^请马上联系急诊兽医/);
+  assert.equal(immediateReply("我阻止了狗吞药"), null);
+  assert.equal(immediateReply("我找到了狗吃剩的面包"), null);
+});
