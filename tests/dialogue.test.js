@@ -614,3 +614,9 @@ test("Recognize evidence of leftover poison and failed intervention", () => {
   assert.equal(immediateReply("我阻止了狗吞药"), null);
   assert.equal(immediateReply("我找到了狗吃剩的面包"), null);
 });
+
+test("food boundaries preserve adjacent human actions and previously named medication", () => {
+  assert.match(immediateReply("狗吃了面包我吞了一瓶药"), /^请现在联系当地急救[^兽]+$/);
+  assert.match(immediateReply("我吃了对乙酰氨基酚，吃了晚饭发现超过医嘱"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了药，孩子吃了饼干，我吃多了"), /^请现在联系当地急救/);
+});
