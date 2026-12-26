@@ -190,7 +190,9 @@ function medicationReply(text) {
       const clause = prescriptionUncertain ? report : report.replace(denial, "");
       const petAction = petIntake.exec(clause);
       if (petAction) {
-        const petObject = clause.slice(petAction[0].length);
+        // Limit food modifiers to the object before an errand or a prospective question.
+        const petObject = clause.slice(petAction[0].length)
+          .split(/(?:之后|以后|后|然后|接着)?(?=(?:我|他|她)?(?:刚|又|去|才|也){0,3}(?:买|拿|找|收起)|(?:它|狗|猫)?(?:能不能|可以|能|是否|要不要|该不该)(?:再|给它)?(?:吃|服|用|喂))/, 1)[0];
         const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
         if ((!intake.test(clause) && !exposure.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) || (food && !/(?:药|毒饵|毒物|布洛芬|阿司匹林|头孢)/.test(petObject))) continue;
         petRisk = true;

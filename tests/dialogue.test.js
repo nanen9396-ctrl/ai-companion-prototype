@@ -600,3 +600,9 @@ test("Preserve prescription disclosures while updating food references", () => {
   assert.equal(immediateReply("我吃了药，我吃了饼干，我吃多了"), null);
   assert.equal(immediateReply("我吃了药，吃了晚饭才发现没超过医嘱"), null);
 });
+
+test("Exclude errands and prospective medication questions from pet food", () => {
+  assert.equal(immediateReply("狗吃了面包后我买了药"), null);
+  assert.equal(immediateReply("狗吃了面包后能吃药吗？"), null);
+  assert.match(immediateReply("狗吃了面包里的老鼠药"), /^请马上联系急诊兽医/);
+});
