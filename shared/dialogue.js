@@ -78,7 +78,7 @@ function medicationReply(text) {
       // Temporal phrases belong to the question, even when they precede the patient.
       if (/^(?:我|孩子|小孩)?(?:不确定|不知道|记不清|可能|好像|是否|是不是|有没有|会不会)/.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:而|同时|后|时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
+      return value.split(/(?:而|同时|后|时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了]|面包|饼干|水果|零食|狗粮|猫粮)(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
     }
     const parts = sentence.split(",").flatMap(part => {
       if (hypothetical.test(part.trim()) || example.test(part.trim())) return [part.trim()];
@@ -219,8 +219,8 @@ function medicationReply(text) {
       const doseExcess = namedDose && dose !== object;
       const namedEstimate = estimatedObject !== clause && medicationObject.exec(estimatedObject);
       const repeatsMedication = continuation(clause, referent, isHuman);
-      const namedPrescription = exceededPrescription.test(clause) &&
-        /(?:吃|服|吞).*(?:对乙酰氨基酚|阿莫西林|布洛芬|阿司匹林|头孢)/.test(clause);
+      const namedPrescription = /(?:吃|服用?|吞)(?:下|了){1,2}(?:对乙酰氨基酚|阿莫西林|布洛芬|阿司匹林|头孢)/.test(clause) ||
+        (exceededPrescription.test(clause) && /(?:吃|服|吞).*(?:对乙酰氨基酚|阿莫西林|布洛芬|阿司匹林|头孢)/.test(clause));
       const useReported = namedPrescription || intake.test(clause) || namedDose?.[2] || namedEstimate?.[2];
       const hasIntake = repeatsMedication || ((referent !== "pet" || isHuman) && useReported);
       const changesReferent = !hasIntake && object && !namedDose && !amountOnly.test(object);
