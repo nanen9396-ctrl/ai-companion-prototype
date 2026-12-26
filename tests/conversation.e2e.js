@@ -215,6 +215,12 @@ for (const width of [390, 1440]) {
     await enter("喝什么");
     await page.locator(".composer input:enabled").waitFor();
     assert.equal(posts[0].confirmedPreference, "我喜欢绿茶");
+    const like = page.locator(".chat-window").getByRole("button", { name: "喜欢", exact: true }).last();
+    await like.click();
+    await like.click();
+    assert.equal(await like.getAttribute("aria-pressed"), "true");
+    const ratings = await page.evaluate(() => JSON.parse(sessionStorage.getItem("ai-companion.feedback:guest")));
+    assert.deepEqual(Object.values(ratings), ["like"]);
     await page.goto(origin + "/?tab=record&view=memory");
     await page.getByText("删除记录").first().click();
     await page.getByText("删除记录").nth(1).waitFor({ state: "detached" });
