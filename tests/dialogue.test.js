@@ -207,3 +207,10 @@ test("food portions and proposed medication are not reports of another dose", ()
     assert.equal(immediateReply("我吃了药，" + ending), null);
   }
 });
+
+test("completed repeat doses and approximate totals are distinguished from single-dose restatements", () => {
+  for (const text of ["后来又吃两片了", "又吃了两片二甲双胍片", "大概有十几片左右"]) {
+    assert.match(immediateReply("我吃了药，" + text), /无法从这些信息判断/);
+  }
+  assert.equal(immediateReply("我吃了药，吃了一片，想问今天有什么电影"), null);
+});
