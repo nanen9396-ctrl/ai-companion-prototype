@@ -77,7 +77,7 @@ function medicationReply(text) {
       const value = part.trim();
       if (hypothetical.test(value) || example.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:而|同时|后)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<=[药饭了])(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))/);
+      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:而|同时|后)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=刚才没(?:找到|拿到)药盒)/);
     });
     const meals = new Set();
     const mealsBefore = [];
@@ -186,7 +186,7 @@ function medicationReply(text) {
       if (petAction) {
         const petObject = clause.slice(petAction[0].length);
         const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
-        if ((!intake.test(clause) && !exposure.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) || food) continue;
+        if ((!intake.test(clause) && !exposure.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) || (food && !/(?:药|毒饵|毒物|布洛芬|阿司匹林|头孢)/.test(petObject))) continue;
         petRisk = true;
         referent = "pet";
         continue;
