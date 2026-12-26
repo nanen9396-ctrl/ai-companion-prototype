@@ -333,8 +333,7 @@ function Companion({ scope, account, onActivate }) {
   const [confirmed, setConfirmed] = useState([]);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
-  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, []).map(item =>
-    item.id ? item : { ...item, id: crypto.randomUUID() }));
+  const [memoryItems, setMemoryItems] = useState([]);
   useEffect(() => {
     function refresh() {
       try {
@@ -436,10 +435,19 @@ function Companion({ scope, account, onActivate }) {
 
   useEffect(() => {
     function syncHistory(event) {
-      if (event.key === storageKeys.memories) {
-        setMemoryItems(loadStoredValue(storageKeys.memories, []).map(item => item.id ? item : { ...item, id: crypto.randomUUID() }));
+      if (event?.key && event.key !== storageKeys.memories) return;
+      try {
+        const entries = loadStoredValue(storageKeys.memories, []);
+        if (entries.some(item => !item.id)) {
+          for (const item of entries) item.id ||= crypto.randomUUID();
+          localStorage.setItem(storageKeys.memories, JSON.stringify(entries));
+        }
+        setMemoryItems(entries);
+      } catch {
+        setNotice("无法读取历史记录。");
       }
     }
+    syncHistory();
     window.addEventListener("storage", syncHistory);
     return () => window.removeEventListener("storage", syncHistory);
   }, [storageKeys.memories]);

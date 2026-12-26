@@ -211,7 +211,13 @@ for (const width of [390, 1440]) {
     await enter("喝什么");
     await page.locator(".composer input:enabled").waitFor();
     assert.equal(posts[0].confirmedPreference, "我喜欢绿茶");
+    await page.evaluate(() => {
+      const record = { text: "合成记录", date: "10:30" };
+      localStorage.setItem("ai-companion.memories:guest", JSON.stringify([record, record]));
+    });
     await page.goto(origin + "/?tab=record&view=memory");
+    await page.getByText("删除记录").first().click();
+    assert.equal(await page.getByText("删除记录").count(), 1);
     await page.getByText("删除记忆").click();
     await page.goto(origin);
     await enter("喝什么");
