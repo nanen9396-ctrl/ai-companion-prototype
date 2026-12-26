@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { stories, storyChoice, storyScene } from "../shared/stories.js";
 
+test("the postcard ending does not award a puzzle the player left unsolved", () => {
+  let story = storyChoice({ id: "night", step: 0, choices: [] }, 1);
+  assert.equal(storyScene(story).choices[1], "请店员辨字");
+  story = storyChoice(story, 1);
+  assert.match(storyScene(story).text, /店员辨认出旧码头/);
+  while (storyScene(story).choices.length) story = storyChoice(story, 0);
+  assert.match(storyScene(story).text, /灯塔明信片/);
+  assert.doesNotMatch(storyScene(story).text, /拼好/);
+});
+
 for (const id of Object.keys(stories)) {
   test(id + " branches before the ending and preserves the first route with identical later choices", () => {
     const start = { id, step: 0, choices: [] };
