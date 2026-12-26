@@ -3,6 +3,7 @@
 .album-list article { padding: 14px; border: 1px solid #e8dce3; border-radius: 12px; }
 .album-list time { display: block; }
 .tab-record .record-story .memory, .tab-record .record-story .schedule { display: none; }
+.tab-record .record-voice .memory, .tab-record .record-voice .schedule { display: none; }
 .story-panel { display: grid; gap: 12px; }
 .story-panel p { line-height: 1.8; }
 .story-panel button { border: 1px solid #dfcdd8; border-radius: 12px; padding: 10px 14px; color: #473b50; background: #fff9fc; text-align: left; cursor: pointer; }
