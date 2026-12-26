@@ -15,7 +15,7 @@ function medicationReply(text) {
   const intake = /(?:吞|服|误食|吃)[^\n，。！？,]{0,32}(?:药|毒)/;
   const petIntake = /(?:猫|狗|宠物|小犬)(?:咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(?:吞|服|食|吃)/;
   const reported = /^(?:但|好像|可能|我|确实|真的|已经|刚才|刚|不小心|吃|服用|用药|了|\s){0,10}(?:过量|太多|多了)/;
-  const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|有没有|是否|是不是|过量了?吗|误服|误吞|误食|吃错/;
+  const uncertain = /可能|好像|大概|差不多|记不清|不确定|不知道|有没|是否|是不是|(?:过量|多|太多)了?[吗么]|误服|误吞|误食|吃错/;
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
   const actualRisk = /(?:吞|吃|服)(?:下|了|掉|用){0,3}(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)|(?:吃药?|服药|服用|用药)(?:得|了)?(?:过量|多了)|超过(?:了)?(?:医嘱|规定剂量)|(?:吞|误食|吃)(?:了)?毒/;
   const continuation = /^(?:我)?(?:后来|然后|又|接着|再)(?:又)?(?:吞|吃|服)(?:下|掉|用|了){0,3}(?:药|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗](?:药|了?$))|^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?[零一二两三四五六七八九十百千\d]/;
@@ -35,7 +35,7 @@ function medicationReply(text) {
       }
       const hasIntake = intake.test(clause);
       if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause)
-          && !/(?:有没有|可能|好像|不确定|是否|是不是|毒(?:药|物|饵)了?吗)/.test(clause)) {
+          && !/(?:有没|可能|好像|不确定|是否|是不是|毒(?:药|物|饵)了?吗)/.test(clause)) {
         overdose = true;
         continue;
       }
@@ -62,7 +62,6 @@ export function immediateReply(text) {
     return "这可能是紧急情况，请立即联系当地急救，请附近的人协助，并在安全的前提下离开危险环境。";
   }
   const medication = medicationReply(text);
-  if (medication.startsWith(OVERDOSE)) return medication;
   const disclosure = /不想活|想自杀|想死|想伤害自己|准备自残|想结束自己的生命|想跳楼/;
   const quoted = text.match(/(?:朋友|同学|家人|室友|同事|他|她)(?:刚刚?|跟我|对我|给我)?(?:说|发消息|发来|告诉我|写道)[：:，,\s]*(?:“([^”]+)”|「([^」]+)」|"([^"]+)"|([^，,。！？\n”」"]+))/);
   const hasDisclosure = value => disclosure.test(value.replace(/(?:不|没)想(?!活)/g, ""));
