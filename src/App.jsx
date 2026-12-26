@@ -1,3 +1,4 @@
+import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
 import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
 import { immediateReply } from "../shared/dialogue.js";
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
@@ -358,6 +359,14 @@ function Companion({ scope, account, onActivate }) {
   const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
   const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
   const [userProfile, setUserProfile] = useState(() => account.profile || loadStoredValue(storageKeys.userProfile, null));
+  const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
+  const trialKey = "ai-companion.mockTrial";
+  const [trial, setTrial] = useState(() => trialWindow(mockLimit && loadStoredValue(trialKey, null, sessionStorage)));
+  useEffect(() => {
+    if (!mockLimit || !trial.count) return;
+    const timer = setTimeout(() => setTrial(trialWindow(null)), Math.max(0, trial.started + trialDay - Date.now()));
+    return () => clearTimeout(timer);
+  }, [mockLimit, trial]);
   const [freeMessagesSent, setFreeMessagesSent] = useState(() => loadStoredValue(storageKeys.freeMessagesSent, 0));
   const [profilePanel, setProfilePanel] = useState(null);
   const [actionEffect, setActionEffect] = useState(null);
@@ -893,7 +902,8 @@ function Companion({ scope, account, onActivate }) {
     await fetchDevices();
   }
 
-  const quotaReached = !isActivated && freeMessagesSent >= 10;
+  const remaining = Math.max(0, (mockLimit || 10) - (mockLimit ? trialWindow(trial).count : freeMessagesSent));
+  const quotaReached = !isActivated && remaining === 0;
 
   async function sendMessage(forcedText) {
     const text = (forcedText ?? draft).trim();
@@ -941,7 +951,16 @@ function Companion({ scope, account, onActivate }) {
         fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
-      if (!isActivated) setFreeMessagesSent((count) => count + 1);
+      if (!isActivated && mockLimit) {
+        const current = trialWindow(trial.count ? trial : null);
+        const next = { ...current, count: current.count + 1 };
+        setTrial(next);
+        try {
+          sessionStorage.setItem(trialKey, JSON.stringify(next));
+        } catch {
+          // If local storage is unavailable, the current page still enforces its quota.
+        }
+      } else if (!isActivated) setFreeMessagesSent((count) => count + 1);
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -1057,6 +1076,9 @@ function Companion({ scope, account, onActivate }) {
                 </div>
               )}
               {notice && <p role="status">{notice}</p>}
+              {!isActivated && mockLimit > 0 && (
+                <p className="trial-status">本地体验额度 · 剩余 {remaining}/{mockLimit} 条 · 每 24 小时重置</p>
+              )}
               <button className="link-button" type="button" onClick={() => setShowConversation(true)}>
                 查看全部对话
                 <ChevronRight size={17} />

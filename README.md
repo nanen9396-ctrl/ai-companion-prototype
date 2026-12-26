@@ -60,3 +60,7 @@ Prototype data uses a file-backed store when no production database adapter is c
 
 - `001_create_users_and_profiles.sql`
 - `002_create_devices.sql`
+
+### 本地体验额度
+
+开发模式可用 `VITE_MOCK_TRIAL_LIMIT=30 pnpm dev` 开启 24 小时额度示例。首次成功回复开启窗口，成功才扣额度，数据仅存当前标签页。开启时聊天走静态 fixture，其他 API 停用。构建产物仍使用原有原型额度。上线移植时应沿用生产的计量、鉴权和匿名请求头。

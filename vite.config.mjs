@@ -1,3 +1,4 @@
+import { trialLimit } from "./shared/trial.js";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import chatHandler from "./api/chat.js";
@@ -22,7 +23,7 @@ function readBody(req) {
   });
 }
 
-function localApiPlugin() {
+function localApiPlugin(mockTrial) {
   return {
     name: "local-api",
     configureServer(server) {
@@ -58,6 +59,10 @@ function localApiPlugin() {
           },
         };
 
+        if (mockTrial) {
+          if (pathname === "/api/chat") return response.json({ reply: "收到。这是一条本地体验回复。" });
+          return response.status(503).json({ error: "本地体验不接入外部服务" });
+        }
         await handler(req, response).catch((error) => {
           console.error(error);
           response.status(500).json({ error: "Local API error" });
@@ -88,6 +93,6 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    plugins: [localApiPlugin(), react()],
+    plugins: [localApiPlugin(trialLimit(true, env.VITE_MOCK_TRIAL_LIMIT)), react()],
   };
 });
