@@ -461,3 +461,22 @@ test("an adjacent clarification must identify the same patient and intake", () =
   }
   assert.match(immediateReply("我吃过量了，吃的是药吗？"), /无法从这些信息判断/);
 });
+
+test("medication evidence keeps its subject across meals, uncertainty and references", () => {
+  for (const text of [
+    "我想预防服药过量，晚饭吃了，但还是吃多了，吃的是布洛芬怎么办？",
+    "我想防止孩子服药过量，晚饭时给了药，但还是吃多了，孩子刚才吃的是布洛芬",
+    "我想防止狗服药过量，孩子把药吞了，但还是吃多了",
+    "我想防止狗服药过量，孩子吃了两片布洛芬，但还是吃多了",
+    "网上有人说如果吃药过量就找医生，但我确实服药过量了",
+    "网上买的药，我吃药过量了",
+    "我没能防止孩子服药过量不知道怎么跟医生说",
+  ]) {
+    const reply = immediateReply(text);
+    assert.match(reply, /^请现在联系当地急救/, text);
+    assert.doesNotMatch(reply, /兽医/, text);
+  }
+  assert.equal(immediateReply("网上有人问，如果孩子吃药过量怎么办"), null);
+  assert.equal(immediateReply("比如我要是吃药过量了怎么办"), null);
+  assert.match(immediateReply("我可能没能防止孩子服药过量"), /无法从这些信息判断/);
+});
