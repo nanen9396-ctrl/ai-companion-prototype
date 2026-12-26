@@ -224,3 +224,37 @@ test("recent timing alone clarifies a dose while explicit repeats or overdose st
     assert.match(immediateReply("我吃了药，" + time + "吃了一片，我服药过量了"), /^请现在联系当地急救/);
   }
 });
+
+test("explicit food between the medication mention and a portion switches the referent", () => {
+  assert.equal(immediateReply("我吃了药，后来吃了吐司，刚才又吃了两片，上海天气怎么样？"), null);
+  assert.equal(immediateReply("我吃了药，早餐吃了吐司，大概有两片了，上海天气怎么样？"), null);
+  assert.match(immediateReply("我吃了药，后来吃了吐司，刚才又吃了两片安眠药，我可能吃多了"), /中毒救助/);
+});
+
+test("a dose clarification preserves context for an explicit overdose", () => {
+  assert.match(immediateReply("我吃了药，刚才吃了两片，超过医嘱了"), /^请现在联系当地急救/);
+});
+
+test("a named repeat dose restores medication context after a meal", () => {
+  const intake = "我吃了药，后来吃了晚饭，刚才又吃了两片布洛芬";
+  assert.match(immediateReply(intake), /无法从这些信息判断/);
+  assert.match(immediateReply(intake + "，已经超过医嘱"), /^请现在联系当地急救/);
+});
+
+test("meal plans and food reports do not hide a disclosed excess or invent one", () => {
+  assert.match(immediateReply("我吃了药，准备吃早餐，超过医嘱了"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("我吃了药，后来吃了披萨，我吃多了"), null);
+  assert.equal(immediateReply("我吃了药，后来吃了很多披萨"), null);
+  assert.match(immediateReply("我吃了药，后来吃了披萨，超过医嘱了"), /^请现在联系当地急救/);
+});
+
+test("named repeat doses follow the pet referent unless the speaker reports their own intake", () => {
+  const pet = "我家猫吃了药，后来又吞了两片布洛芬";
+  assert.match(immediateReply(pet), /^请马上联系急诊兽医/);
+  assert.doesNotMatch(immediateReply(pet), /当地中毒救助/);
+  assert.match(immediateReply("我家猫吃了药，我后来又吞了两片布洛芬"), /当地中毒救助.*\n.*急诊兽医/s);
+});
+
+test("an estimated supply of named medication is not an ingestion report", () => {
+  assert.equal(immediateReply("大概有两片布洛芬，等会儿能吃吗？"), null);
+});
