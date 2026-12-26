@@ -683,3 +683,50 @@ test("time phrases inside the swallowed object and food subjects preserve intake
   assert.match(immediateReply("我吃了晚饭，后来吃多了，刚才吃的是布洛芬"), /^请现在联系当地急救/);
   assert.match(immediateReply("我吃了孩子剩下的饼干，孩子吞了药，孩子吃多了"), /^请现在联系当地急救/);
 });
+
+test("questions about poisoning, another patient or future doses preserve a separate overdose report", () => {
+  for (const text of [
+    "我怕中毒我吞了一瓶药怎么预防",
+    "我怕副作用孩子吞了一瓶药怎么防止更严重",
+    "我担心中毒因为我吞了一瓶药怎么预防",
+    "我吞了一瓶药明天要不要去医院",
+    "明天能吃药吗我刚吞了一瓶药",
+    "明天能吃药我刚吞了一瓶药",
+    "我吞了一瓶药会中毒吗？",
+    "我吞了一瓶药要带剩下的药吗？",
+    "我吞了一瓶药还需要吃药吗？",
+    "我吞了一瓶药孩子是不是吃过药了吗？",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  assert.match(immediateReply("我吞了一瓶药吗？"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("我吞了一瓶药吗"), /^我无法从这些信息判断/);
+  assert.equal(immediateReply("我想防止孩子吞了一瓶药后出现副作用"), null);
+  assert.equal(immediateReply("我怕吃药过量了怎么预防"), null);
+});
+
+test("witnessed meals and later excess do not replace the patient's medication report", () => {
+  for (const text of [
+    "我吃了药，我刚看到孩子吃了晚饭，我吃多了",
+    "我吃了药，我刚给孩子吃了晚饭，我吃多了",
+    "我吃多了。刚才吃的是布洛芬，后来吃多了，刚才吃的是晚饭",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  assert.equal(immediateReply("我吃了药，我刚吃了晚饭，我吃多了"), null);
+  assert.match(immediateReply("我吃多了。刚才吃的是不是布洛芬，后来吃多了"), /^我无法从这些信息判断/);
+});
+
+test("pet ingestion keeps its container, food contamination and time phrases attributable", () => {
+  for (const text of [
+    "狗吃了狗粮后我找药时发现里面有老鼠药",
+    "狗从药瓶里吞了一片",
+    "狗吞了药瓶里的东西",
+    "我想问是不是我睡着时狗吞了药",
+    "我睡着时狗吞了药了吗？",
+    "狗吃了我出门后她拿出来的老鼠药",
+  ]) assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  for (const text of [
+    "狗吃了狗粮后我发现药瓶里有老鼠药",
+    "狗吃了狗粮后我发现里面没有老鼠药",
+    "狗吃了狗粮后我喷了杀虫剂",
+    "狗从药瓶旁边吃了狗粮",
+  ]) assert.equal(immediateReply(text), null, text);
+  assert.match(immediateReply("狗吃了我吃饭时拿出来的老鼠药我吞了一瓶药"), /^请现在联系当地急救[\s\S]*请马上联系急诊兽医/);
+});
