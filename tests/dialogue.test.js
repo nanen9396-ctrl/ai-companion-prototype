@@ -216,3 +216,11 @@ test("completed repeat doses and approximate totals are distinguished from singl
   }
   assert.equal(immediateReply("我吃了药，吃了一片，想问今天有什么电影"), null);
 });
+
+test("recent timing alone clarifies a dose while explicit repeats or overdose still get help", () => {
+  for (const time of ["刚才", "刚刚", "刚"]) {
+    assert.equal(immediateReply("我吃了药，" + time + "吃了一片，上海天气怎么样？"), null);
+    assert.match(immediateReply("我吃了药，" + time + "又吃了两片"), /无法从这些信息判断/);
+    assert.match(immediateReply("我吃了药，" + time + "吃了一片，我服药过量了"), /^请现在联系当地急救/);
+  }
+});
