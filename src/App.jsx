@@ -333,7 +333,8 @@ function Companion({ scope, account, onActivate }) {
   const [confirmed, setConfirmed] = useState([]);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
-  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, []));
+  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, []).map(item =>
+    item.id ? item : { ...item, id: crypto.randomUUID() }));
   useEffect(() => {
     function refresh() {
       try {
@@ -436,7 +437,7 @@ function Companion({ scope, account, onActivate }) {
   useEffect(() => {
     function syncHistory(event) {
       if (event.key === storageKeys.memories) {
-        setMemoryItems(loadStoredValue(storageKeys.memories, []));
+        setMemoryItems(loadStoredValue(storageKeys.memories, []).map(item => item.id ? item : { ...item, id: crypto.randomUUID() }));
       }
     }
     window.addEventListener("storage", syncHistory);
@@ -525,7 +526,9 @@ function Companion({ scope, account, onActivate }) {
 
   function updateHistory(transform) {
     try {
-      const next = transform(loadStoredValue(storageKeys.memories, [])).slice(0, 30);
+      const entries = loadStoredValue(storageKeys.memories, []).map(item =>
+        item.id ? item : { ...item, id: crypto.randomUUID() });
+      const next = transform(entries).slice(0, 30);
       localStorage.setItem(storageKeys.memories, JSON.stringify(next));
       setMemoryItems(next);
     } catch {
@@ -1155,11 +1158,11 @@ function Companion({ scope, account, onActivate }) {
             <h3>活动与历史记录</h3>
             <ol>
               {memoryItems.map((item) => (
-                <li key={`${item.date}-${item.text}`}>
+                <li key={item.id}>
                   <span className="timeline-dot" />
                   <time>{item.date}</time>
                   <p>{item.text}</p>
-                  <button className="link-button" onClick={() => updateHistory(items => items.filter(other => item.id ? other.id !== item.id : other.date !== item.date || other.text !== item.text))}>删除记录</button>
+                  <button className="link-button" onClick={() => updateHistory(items => items.filter(other => other.id !== item.id))}>删除记录</button>
                 </li>
               ))}
             </ol>
