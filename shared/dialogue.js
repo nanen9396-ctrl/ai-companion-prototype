@@ -19,13 +19,13 @@ function medicationReply(text) {
   const unclearSource = /(?:从|把)[^，,。]{0,12}(?:药盒|药瓶)里(?:拿|取|倒|抓|吞|吃)/;
   const actualRisk = /(?:吞|吃|服)(?:下|了|掉|用){0,3}(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)|(?:吃药?|服药|服用|用药)(?:得|了)?(?:过量|多了)|超过(?:了)?(?:医嘱|规定剂量)|(?:吞|误食|吃)(?:了)?毒/;
   // Require a reported action or an estimate and match the entire object.
-  const repeatIntake = /^我?(?:(?:后来|然后|接着)(?:又|再)?|又|再)(?:吞下?|吃掉?|服用?)/;
+  const repeatIntake = /^我?(?:(?:后来|然后|接着)(?:又|再)?|(?:刚才|刚刚|刚)?(?:又|再))(?:吞下?|吃掉?|服用?)/;
   const estimate = /^(?:大概|差不多|可能|好像)(?:有|吃了|吞了)?/;
   const medicationObject = /^(?:药|[零一二两三四五六七八九十百千\d几]+\s*[片粒颗]半?(?:药片?|胶囊|布洛芬|阿司匹林|对乙酰氨基酚|安眠药|[一-鿿]{2,12}(?:胍片|胶囊|缓释片|分散片|肠溶片))?)(?:左右|上下|了)?$/;
   function continuation(clause) {
     const repeat = clause.replace(repeatIntake, "");
     const completed = /^了/.test(repeat) || /了$/.test(repeat);
-    const object = completed ? repeat.replace(/^了/, "") : clause.replace(estimate, "");
+    const object = repeat !== clause && completed ? repeat.replace(/^了/, "") : clause.replace(estimate, "");
     return object !== clause && medicationObject.test(object.trim());
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;

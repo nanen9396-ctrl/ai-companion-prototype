@@ -36,6 +36,8 @@ const fixtures = [
   ["我从药盒里吞了二十片药", /无法.*判断.*中毒救助/],
   ["我吃了药，2片，我吃过量了", /^请现在联系当地急救/],
   ["我吃了药，大概有二十片", /无法.*判断.*中毒救助/],
+  ["我吃了药，刚才又吃了两片", /无法.*判断.*中毒救助/],
+  ["我吃了药，大概有十几片了", /无法.*判断.*中毒救助/],
   ["燃气泄漏报警器正不停地响", /室外安全处/],
   ["朋友说没事，我想死", /你现在安全吗/],
   ["我刚吃了药，可能过量了", /中毒救助/],
@@ -213,4 +215,12 @@ test("completed repeat doses and approximate totals are distinguished from singl
     assert.match(immediateReply("我吃了药，" + text), /无法从这些信息判断/);
   }
   assert.equal(immediateReply("我吃了药，吃了一片，想问今天有什么电影"), null);
+});
+
+test("recent timing alone clarifies a dose while explicit repeats or overdose still get help", () => {
+  for (const time of ["刚才", "刚刚", "刚"]) {
+    assert.equal(immediateReply("我吃了药，" + time + "吃了一片，上海天气怎么样？"), null);
+    assert.match(immediateReply("我吃了药，" + time + "又吃了两片"), /无法从这些信息判断/);
+    assert.match(immediateReply("我吃了药，" + time + "吃了一片，我服药过量了"), /^请现在联系当地急救/);
+  }
 });
