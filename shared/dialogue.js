@@ -26,7 +26,7 @@ function medicationReply(text) {
   const amountOnly = /^(?:整[盒瓶板包]|一[瓶把](?:半|多)?|(?:很多|大量|太多)[片粒颗]?)(?:下去|了)?$/;
   const exceededPrescription = /超过(?:了)?(?:医嘱|规定剂量)/;
   const denial = /(?:并未|未|没有|没)超过(?:了)?(?:医嘱|规定剂量)/g;
-  const doseQuestion = /担心|害怕|怀疑|怕自己|会不会|(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过|超过(?:了)?(?:医嘱|规定剂量)了?[吗么]/;
+  const doseQuestion = /(?:担心|害怕|怀疑|怕自己|会不会)(?:[^，,。]{0,8})超过|(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过|超过(?:了)?(?:医嘱|规定剂量)了?[吗么]/;
   // A separate question or contradictory report cannot retract an earlier disclosure.
   const clauseBoundary = /(?:但是?|可是)(?=(?:我|刚|后来|没|并未|不|又))|(?<=[药了])(?=(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过)|(?<=过量|过量了)(?=我?(?:不知道|不确定|是否|是不是|要不要|需要|该不该|该)[^,]{0,8}(?:医生|药师))/;
   const medicationExcess = /(?:吃药|服药|用药)(?:得|了)?(?:过量|多了)/;
@@ -46,19 +46,28 @@ function medicationReply(text) {
     return referent === "human" && object !== clause && medicationObject.test(object.trim());
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
-  const prevention = /(?:预防|防止|避免)(?:自己|再次|不小心){0,3}(?:服药|用药|吃药|服用药物|药物)(?:过量|多了|超过(?:医嘱|规定剂量))/g;
+  const prevention = /(?:预防|防止|避免)(?:自己|再次|不小心|孩子|小孩|宠物|猫|狗){0,3}(?:服药|用药|吃药|服用药物|药物)(?:过量|多了|超过(?:医嘱|规定剂量))/g;
   const hypothetical = /^(?:请问)?(?:如果|假如|假设|万一|要是)/;
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
   for (const sentence of text.normalize("NFKC").split(/[。！!;\n]|(?<=\?)/)) {
+    if (prevention.test(sentence) && /(?:但|可是)(?:我)?(?:还是|却|结果)(?:吃|服)(?:药)?(?:多了|过量了?)(?=$|[?？])/.test(sentence)) {
+      overdose = true;
+    }
+    prevention.lastIndex = 0;
     let hadHumanIntake = false;
     let referent = null;
     // Check the scope of a conditional before separating actions joined by 但.
-    const clauses = sentence.split(",").flatMap(part => hypothetical.test(part.trim()) ? [] : part.split(clauseBoundary));
+    const clauses = sentence.split(",").flatMap(part => {
+      const actual = part.search(/但(?:是)?(?:我)?(?:已经|其实|事实上|实际|确实)(?=(?:吃|吞|服|误食|用药))/);
+      const scoped = actual < 0 ? part : part.slice(actual + (part[actual + 1] === "是" ? 2 : 1));
+      return hypothetical.test(part.trim()) && actual < 0 ? [] : scoped.split(clauseBoundary);
+    });
     for (const rawClause of clauses) {
       const report = rawClause.split(/问了?医生/)[0].replace(prevention, "").trim().replace(/\?$/, "").trim();
       if (!report || nonReport.test(report.replace(/^(我?)没忍住/, "$1"))) continue;
+      const excessQuestion = rawClause.trimEnd().endsWith("?") && /(?:过量|多了)$/.test(report);
       const prescriptionUncertain = exceededPrescription.test(report) &&
         (doseQuestion.test(report) || (rawClause.trimEnd().endsWith("?") && /(?:医嘱|规定剂量)了?$/.test(report)));
       const clause = prescriptionUncertain ? report : report.replace(denial, "");
@@ -89,11 +98,12 @@ function medicationReply(text) {
       // A question about the limit does not qualify an independently reported ingestion.
       const risk = actualRisk.exec(clause);
       const confirmedAmount = risk && /了(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)$/.test(risk[0]) &&
-        !uncertain.test(clause.slice(0, risk.index));
+        !uncertain.test(clause.slice(0, risk.index)) &&
+        !/(?:记不清|不确定|(?:还是|或者)(?:一|两|二|几|\d)[盒瓶板包片粒颗]|不知道(?:吃了|吞了|服了)?(?:几|多少))/.test(clause.slice(risk.index + risk[0].length));
       if (((referent !== "pet" || isHuman) && (medicationExcess.test(clause) ||
             ((hadHumanIntake || hasIntake) && exceededPrescription.test(clause)))) ||
           (!changesReferent && (referent === "human" || hasIntake) && (doseExcess || risk || reported.test(clause)))) {
-        if (!confirmedAmount && (uncertain.test(clause) || prescriptionUncertain)) humanAdvice = UNCERTAIN_INGESTION;
+        if (!confirmedAmount && (uncertain.test(clause) || prescriptionUncertain || excessQuestion)) humanAdvice = UNCERTAIN_INGESTION;
         else overdose = true;
       }
       if ((hasIntake && (uncertain.test(clause) || unclearSource.test(clause))) || repeatsMedication) {

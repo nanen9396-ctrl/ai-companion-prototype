@@ -336,3 +336,18 @@ test("prescription doubts do not change an independently confirmed ingestion", (
   assert.match(immediateReply("我吞了整瓶药这算不算超过规定剂量？"), /^请现在联系当地急救/);
   assert.match(immediateReply("我吃药超过医嘱了怎么办？"), /^请现在联系当地急救/);
 });
+
+test("fear and unanswered dose questions do not override clear disclosures", () => {
+  assert.match(immediateReply("我吃药超过医嘱了我很害怕"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了药，刚才吃了两片，我吃多了？"), /无法从这些信息判断/);
+  assert.equal(immediateReply("如何预防孩子吃药过量？"), null);
+});
+
+test("unknown amounts and conditional scope keep professional guidance accurate", () => {
+  assert.match(immediateReply("我吞了一瓶药记不清是不是两瓶了"), /无法从这些信息判断/);
+  assert.match(immediateReply("我吞了一瓶药还是两瓶药不确定"), /无法从这些信息判断/);
+  assert.match(immediateReply("如果我吃药超过医嘱会怎样，但我已经吞了一瓶药"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("如果我吃药超过医嘱但后来又吞了一瓶药会怎样"), null);
+  assert.match(immediateReply("我试着预防服药过量但我还是吃多了"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("我想预防服药过量但我还是吃多了披萨"), null);
+});
