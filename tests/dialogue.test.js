@@ -620,3 +620,22 @@ test("food boundaries preserve adjacent human actions and previously named medic
   assert.match(immediateReply("我吃了对乙酰氨基酚，吃了晚饭发现超过医嘱"), /^请现在联系当地急救/);
   assert.match(immediateReply("我吃了药，孩子吃了饼干，我吃多了"), /^请现在联系当地急救/);
 });
+
+test("a pet's discovered food poison and a repeat after dinner retain their objects", () => {
+  assert.match(immediateReply("猫吃了猫粮里找到的老鼠药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我吃了药，吃了晚饭，后来又吞了一瓶"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了药，可以吃水果吗，后来又吞了一瓶"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃了药，不过我不知道吃了多少"), /^我无法从这些信息判断/);
+});
+
+test("food modifiers, planned doses and cited warnings keep their own scope", () => {
+  for (const text of ["狗吃了面包里我买的老鼠药", "猫吃了猫粮里找到的老鼠药"]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+  for (const text of [
+    "我担心明天吃了对乙酰氨基酚会超过医嘱",
+    "我吃了晚饭，看到说明书说吃了对乙酰氨基酚超过规定剂量很危险",
+    "我找到了狗吃剩的面包，我买了药",
+  ]) assert.equal(immediateReply(text), null, text);
+  assert.match(immediateReply("我吃了药，吃了饼干，后来吞了整瓶"), /^请现在联系当地急救/);
+});
