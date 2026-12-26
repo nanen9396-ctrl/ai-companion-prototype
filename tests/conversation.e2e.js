@@ -343,3 +343,48 @@ for (const width of [390, 1440]) {
     await page.getByRole("button", { name: "南屿 · 雨天咖啡馆" }).waitFor();
   });
 }
+
+async function localRecordPage(t, width, view) {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+  t.after(() => context.close());
+  const requests = [];
+  await context.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || url.pathname.startsWith("/api/")) {
+      requests.push(url.pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5500);
+  await page.goto(origin + "/?tab=record&view=" + view);
+  return { page, requests };
+}
+
+for (const width of [390, 1440]) {
+  test("optional journal " + width, async t => {
+    const { page, requests } = await localRecordPage(t, width, "checkin");
+    const panel = page.getByRole("region", { name: "自愿打卡" });
+    const button = name => panel.getByRole("button", { name, exact: true });
+    await panel.getByLabel("心情").selectOption("轻松");
+    await button("跳过并退出").click();
+    await page.reload();
+    assert.equal(await panel.getByLabel("心情").inputValue(), "");
+    await panel.getByLabel("作息").selectOption("早睡");
+    await button("保存今日状态").click();
+    await button("一起观察天空").click();
+    await button("今天完成了").click();
+    await button("今天完成了").click();
+    await page.reload();
+    await panel.getByText(/共 1 天/).waitFor();
+    await panel.getByText(/· 早睡/).waitFor();
+    await button("删除状态").click();
+    await button("撤销打卡").click();
+    await button("退出并清除目标").click();
+    await page.reload();
+    await button("一起观察天空").waitFor();
+    assert.equal(await button("删除状态").count(), 0);
+    assert.ok(!requests.includes("/api/chat"));
+  });
+}
