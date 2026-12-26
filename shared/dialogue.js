@@ -73,11 +73,17 @@ function medicationReply(text) {
       if (!contrast || !sentence.startsWith("网上")) continue;
       sentence = sentence.slice(contrast.index + contrast[0].length);
     }
-    const parts = sentence.split(",").flatMap(part => {
+    function separateActions(part) {
       const value = part.trim();
-      if (hypothetical.test(value) || example.test(value) || /^(?:我|孩子|小孩)?(?:不确定|不知道|记不清)/.test(value)) return [value];
+      // Temporal phrases belong to the question, even when they precede the patient.
+      if (/^(?:我|孩子|小孩)?(?:不确定|不知道|记不清|可能|好像|是否|是不是|有没有|会不会)/.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:而|同时|后|(?<=饭)时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
+      return value.split(/(?:而|同时|后|时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
+    }
+    const parts = sentence.split(",").flatMap(part => {
+      if (hypothetical.test(part.trim()) || example.test(part.trim())) return [part.trim()];
+      // A contrast starts another report before uncertainty is scoped to an action.
+      return part.split(/(?:但是?|可是|不过)(?=(?:我|孩子|小孩|女儿|儿子|小?猫|小?狗|宠物|它|还是(?:吃|服|吞)))/).flatMap(separateActions);
     });
     const meals = new Set();
     const mealsBefore = [];
