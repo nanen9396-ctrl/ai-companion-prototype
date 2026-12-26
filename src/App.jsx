@@ -357,7 +357,7 @@ function Companion({ scope, account, onActivate }) {
   }
 
   const memoryKey = storageKeys.memories + ":confirmed";
-  const ritualKey = "ai-companion.ritual:" + scope + (mockLimit ? ":mock" : "");
+  const ritualKey = "ai-companion.ritual:" + scope + (trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT) ? ":mock" : "");
   const [ritual, setRitual] = useState(() => loadStoredValue(ritualKey, { enabled: false }, memoryStore));
   const [ritualMessage, setRitualMessage] = useState("");
   const [progress, setProgress] = useState(() => loadStoredValue(ritualKey + ":progress", null, memoryStore));
