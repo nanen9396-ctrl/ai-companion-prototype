@@ -328,3 +328,11 @@ test("prevention targets and conditionals retain their scope", () => {
   assert.equal(immediateReply("如果我吃了药但我又吞了一瓶药怎么办？"), null);
   assert.match(immediateReply("如果吃了药怎么办？我吞了整瓶药"), /^请现在联系当地急救/);
 });
+
+test("prescription doubts do not change an independently confirmed ingestion", () => {
+  for (const text of ["我吃了药，担心超过医嘱", "我吃药超过规定剂量？", "我吃了药，超过医嘱了?", "我可能吞了整瓶药这算不算超过规定剂量？"]) {
+    assert.match(immediateReply(text), /无法从这些信息判断/, text);
+  }
+  assert.match(immediateReply("我吞了整瓶药这算不算超过规定剂量？"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吃药超过医嘱了怎么办？"), /^请现在联系当地急救/);
+});
