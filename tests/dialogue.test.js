@@ -639,3 +639,18 @@ test("food modifiers, planned doses and cited warnings keep their own scope", ()
   ]) assert.equal(immediateReply(text), null, text);
   assert.match(immediateReply("我吃了药，吃了饼干，后来吞了整瓶"), /^请现在联系当地急救/);
 });
+
+test("time phrases, poison food and only completed snacks scope actual intake", () => {
+  for (const text of ["我睡着时猫吃了老鼠药", "我做家务时狗吃了毒药", "我吃零食时狗吞了药"]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+  assert.match(immediateReply("狗吃饼干时孩子吞了一瓶药"), /^请现在联系当地急救/);
+  for (const text of ["狗吃了剩下的狗粮里的灭鼠剂", "狗吃了含有杀虫剂的剩饭", "狗吃了猫粮里的有毒清洁剂"]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+  assert.match(immediateReply("我看到药盒才发现我吃药超过医嘱"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我看了药盒才发现刚才吞了整瓶药"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我想防止孩子服药过量，孩子拒绝吃零食，孩子吞了药，但还是吃多了"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我想防止自己服药过量，计划吃水果，但还是吃多了"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("我吃了药，我又多吃了几块饼干，我吃多了"), null);
+});
