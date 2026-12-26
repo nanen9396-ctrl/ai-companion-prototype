@@ -318,3 +318,13 @@ test("counted medication details preserve context for an explicit excess", () =>
   assert.equal(immediateReply("我吃了药，刚才吞了三片下去"), null);
   assert.equal(immediateReply("我吃了药，刚才吞了三颗糖吃多了"), null);
 });
+
+test("prevention targets and conditionals retain their scope", () => {
+  for (const text of ["预防感冒时我吃药过量了", "如何预防中毒我已经吞了整瓶药", "怎么避免用药过量我吞了整瓶药"]) {
+    assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  }
+  assert.equal(immediateReply("如何预防自己服药过量？"), null);
+  assert.equal(immediateReply("如果我吃了药但后来又吞了整瓶药怎么办？"), null);
+  assert.equal(immediateReply("如果我吃了药但我又吞了一瓶药怎么办？"), null);
+  assert.match(immediateReply("如果吃了药怎么办？我吞了整瓶药"), /^请现在联系当地急救/);
+});

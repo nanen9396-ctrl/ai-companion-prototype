@@ -28,7 +28,7 @@ function medicationReply(text) {
   const denial = /(?:并未|未|没有|没)超过(?:了)?(?:医嘱|规定剂量)/g;
   const doseQuestion = /(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过|超过(?:了)?(?:医嘱|规定剂量)了?[吗么]/;
   // A separate question or contradictory report cannot retract an earlier disclosure.
-  const clauseBoundary = /,|(?:但是?|可是)(?=(?:我|刚|后来|没|并未|不|又))|(?<=[药了])(?=(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过)|(?<=过量|过量了)(?=我?(?:不知道|不确定|是否|是不是|要不要|需要|该不该|该)[^,]{0,8}(?:医生|药师))/;
+  const clauseBoundary = /(?:但是?|可是)(?=(?:我|刚|后来|没|并未|不|又))|(?<=[药了])(?=(?:有没(?:有)?|是否|是不是|算(?:不算)?)超过)|(?<=过量|过量了)(?=我?(?:不知道|不确定|是否|是不是|要不要|需要|该不该|该)[^,]{0,8}(?:医生|药师))/;
   const medicationExcess = /(?:吃药|服药|用药)(?:得|了)?(?:过量|多了)/;
   const subjectPrefix = /^(?:后来|然后|接着|刚才|刚刚|刚|今天|今晚|现在){0,3}/;
   const explicitHuman = /^(?:我|孩子|小孩|大人|儿子|女儿|他|她)/;
@@ -46,16 +46,19 @@ function medicationReply(text) {
     return referent === "human" && object !== clause && medicationObject.test(object.trim());
   }
   const nonReport = /^(?:如果|假如|假设|万一|说明书|包装|药盒(?:上|写)|医生(?:说|提醒)|标签|网上|有人|比如|我没有|我没|我不小心没|没有|没)/;
-  const prevention = /^(?:请问)?(?:我|想知道){0,2}(?:(?:如何|怎么|怎样)(?:才能)?)?(?:预防|防止|避免)/;
+  const prevention = /(?:预防|防止|避免)(?:自己|再次|不小心){0,3}(?:服药|用药|吃药|服用药物|药物)(?:过量|多了|超过(?:医嘱|规定剂量))/g;
+  const hypothetical = /^(?:请问)?(?:如果|假如|假设|万一|要是)/;
   let humanAdvice = "";
   let overdose = false;
   let petRisk = false;
   for (const sentence of text.normalize("NFKC").split(/[。！？!?;\n]/)) {
     let hadHumanIntake = false;
     let referent = null;
-    for (const rawClause of sentence.split(clauseBoundary)) {
-      const report = rawClause.split(/问了?医生/)[0].trim();
-      if (!report || prevention.test(report) || nonReport.test(report.replace(/^(我?)没忍住/, "$1"))) continue;
+    // Check the scope of a conditional before separating actions joined by 但.
+    const clauses = sentence.split(",").flatMap(part => hypothetical.test(part.trim()) ? [] : part.split(clauseBoundary));
+    for (const rawClause of clauses) {
+      const report = rawClause.split(/问了?医生/)[0].replace(prevention, "").trim();
+      if (!report || nonReport.test(report.replace(/^(我?)没忍住/, "$1"))) continue;
       const prescriptionUncertain = doseQuestion.test(report);
       const clause = prescriptionUncertain ? report : report.replace(denial, "");
       if (petIntake.test(clause) && intake.test(clause)) {
