@@ -78,7 +78,7 @@ function medicationReply(text) {
       // Temporal phrases belong to the question, even when they precede the patient.
       if (/^(?:我|孩子|小孩)?(?:不确定|不知道|记不清|可能|好像|是否|是不是|有没有|会不会)/.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:而|同时|后|时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了]|面包|饼干|水果|零食|狗粮|猫粮)(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
+      return value.split(/(?:而|同时|后|(?<=饭|面包|狗粮|猫粮)时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了]|面包|饼干|水果|零食|狗粮|猫粮)(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
     }
     const parts = sentence.split(",").flatMap(part => {
       if (hypothetical.test(part.trim()) || example.test(part.trim())) return [part.trim()];
@@ -109,7 +109,7 @@ function medicationReply(text) {
         if (!deniedAction.test(event) && !preventedAccess.test(event) &&
             !/(?:担心|怕)(?!.*(?:但|还是))|如果|要是/.test(event)) {
           if (patientEvent && preventionPatient !== undefined) preventionPatient = patientEvent[1];
-          if (/(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|糖果|食物|菜)(?:吃|做|时)|吃(?:了)?(?:早饭|午饭|晚饭|晚餐)/.test(event)) {
+          if (/(?:早饭|午饭|晚饭|晚餐|面条|面包|披萨|零食|饼干|水果|糖果|食物|菜)(?:吃|做|时)|吃(?:了)?(?:早饭|午饭|晚饭|晚餐|饼干|水果|零食)/.test(event)) {
             meals.add(actor);
           }
           if (/(?:吞|吃|服)[^,]{0,20}(?:药|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林)/.test(event)) {
@@ -181,7 +181,13 @@ function medicationReply(text) {
         .replace(/^(?:我家)?(?:猫|狗|宠物)(?:看着|看到|看见)(?=我|孩子|小孩)/, "")
         .replace(/^(?:我)?(?:没想到|没注意到?)(?=孩子|小孩|猫|狗)/, "")
         .replace(/^我没告诉(?:人|别人|任何人)(?=(?:我家|我的|小)?(?:猫|狗|宠物))/, "");
-      if (!report || nonReport.test(report.replace(/^(我?)没(?:忍住|有?告诉[^,吃吞服]{0,8}(?=吃|吞|服))/, "$1")) || deniedAction.test(report)) continue;
+      if (referent === "human" && humanIntakes.size &&
+          /^(?:我)?(?:不知道|不确定|记不清)(?:(?:自己|到底|当时)?(?:吃了|吞了|服了))?(?:几|多少)(?:[盒瓶板包片粒颗]|药)?$/.test(report)) {
+        humanAdvice = UNCERTAIN_INGESTION;
+        continue;
+      }
+      if (!report || /^(?:我)?(?:担心|害怕|怕|准备|打算|计划|明天|看到|读到|看了)(?:说明书|药盒|标签|明天|下次|将来|以后|吃|吞|服|[^,]{0,12}?(?:说明书|药盒|标签))/.test(report) ||
+          nonReport.test(report.replace(/^(我?)没(?:忍住|有?告诉[^,吃吞服]{0,8}(?=吃|吞|服))/, "$1")) || deniedAction.test(report)) continue;
       const access = exposure.exec(report);
       if (access) petHasMedicine = patientType(access[1]) === "pet";
       const excessQuestion = rawClause.trimEnd().endsWith("?") && /(?:过量|多了)$/.test(report);
@@ -195,8 +201,8 @@ function medicationReply(text) {
       if (petAction) {
         // Limit food modifiers to the object before an errand or a prospective question.
         const petObject = petReport.slice(petAction[0].length)
-          .split(/(?:之后|以后|后|然后|接着)?(?=(?:我|他|她)?(?:刚|又|去|才|也){0,3}(?:买|拿|找|收起)|(?:它|狗|猫)?(?:能不能|可以|能|是否|要不要|该不该)(?:再|给它)?(?:吃|服|用|喂))/, 1)[0];
-        const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
+          .split(/(?:之后|以后|后|然后|接着)?(?=(?:我|他|她)(?:刚|又|去|才|也){0,3}(?:买了|拿了|找到(?:了)?|收起了)|(?:它|狗|猫)?(?:能不能|可以|能|是否|要不要|该不该)(?:再|给它)?(?:吃|服|用|喂))/, 1)[0];
+        const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的|剩(?:下)?的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
         if ((!intake.test(clause) && !exposure.test(clause) && !(petHasMedicine && !food && actualRisk.test(clause))) || (food && !/(?:药|毒饵|毒物|布洛芬|阿司匹林|头孢)/.test(petObject))) continue;
         petRisk = true;
         referent = "pet";
@@ -236,8 +242,6 @@ function medicationReply(text) {
           !/(?:药|毒|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林)/.test(clause);
       if (ateFood && !exceededPrescription.test(clause)) {
         // Food changes the current object, but a later prescription report still refers to medicine.
-        humanIntakes.delete(patient);
-        if (referent === "human") referent = null;
         continue;
       }
       const risk = actualRisk.exec(clause);
