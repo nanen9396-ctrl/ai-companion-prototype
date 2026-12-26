@@ -75,9 +75,9 @@ function medicationReply(text) {
     }
     const parts = sentence.split(",").flatMap(part => {
       const value = part.trim();
-      if (hypothetical.test(value) || example.test(value)) return [value];
+      if (hypothetical.test(value) || example.test(value) || /^(?:我|孩子|小孩)?(?:不确定|不知道|记不清)/.test(value)) return [value];
       // Independent actions need separate patient and meal context even without punctuation.
-      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:而|同时|后)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=刚才没(?:找到|拿到)药盒)/);
+      return value.split(/(?:但是?|可是)(?=(?:我|孩子|小孩|猫|狗|它|还是(?:吃|服|吞)))|(?:而|同时|后|(?<=饭)时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了])(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
     });
     const meals = new Set();
     const mealsBefore = [];
@@ -218,6 +218,9 @@ function medicationReply(text) {
       }
       // A question about the limit does not qualify an independently reported ingestion.
       if (explicitPet.test(subject)) continue;
+      // An explicit food object belongs to this action, even after medication in an earlier clause.
+      if (/(?:晚饭|午饭|早饭|零食|饼干|水果|面包|狗粮|猫粮)(?:吃多了|吃了(?:很多|太多))|(?:吃了很多|吃了太多|吃多了|吃了?)(?:零食|饼干|水果|晚饭|午饭|早饭|面包|狗粮|猫粮)/.test(clause) &&
+          !/(?:药|毒|布洛芬|阿司匹林|头孢)/.test(clause)) continue;
       const risk = actualRisk.exec(clause);
       const mealSubject = /^(?:孩子|小孩)/.test(subject) ? "child" :
         /^(?:猫|狗|宠物|它)/.test(subject) ? "pet" : "我";
