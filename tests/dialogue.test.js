@@ -240,3 +240,21 @@ test("a named repeat dose restores medication context after a meal", () => {
   assert.match(immediateReply(intake), /无法从这些信息判断/);
   assert.match(immediateReply(intake + "，已经超过医嘱"), /^请现在联系当地急救/);
 });
+
+test("meal plans and food reports do not hide a disclosed excess or invent one", () => {
+  assert.match(immediateReply("我吃了药，准备吃早餐，超过医嘱了"), /^请现在联系当地急救/);
+  assert.equal(immediateReply("我吃了药，后来吃了披萨，我吃多了"), null);
+  assert.equal(immediateReply("我吃了药，后来吃了很多披萨"), null);
+  assert.match(immediateReply("我吃了药，后来吃了披萨，超过医嘱了"), /^请现在联系当地急救/);
+});
+
+test("named repeat doses follow the pet referent unless the speaker reports their own intake", () => {
+  const pet = "我家猫吃了药，后来又吞了两片布洛芬";
+  assert.match(immediateReply(pet), /^请马上联系急诊兽医/);
+  assert.doesNotMatch(immediateReply(pet), /当地中毒救助/);
+  assert.match(immediateReply("我家猫吃了药，我后来又吞了两片布洛芬"), /当地中毒救助.*\n.*急诊兽医/s);
+});
+
+test("an estimated supply of named medication is not an ingestion report", () => {
+  assert.equal(immediateReply("大概有两片布洛芬，等会儿能吃吗？"), null);
+});
