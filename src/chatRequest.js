@@ -1,17 +1,57 @@
-export async function requestChat(payload, { headers = {}, timeoutMs = 30000 } = {}) {
+async function readEvents(response, signal, onProgress) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
+  let reply = "";
+  const cancel = () => reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel);
+  try {
+    while (!signal.aborted) {
+      const chunk = await reader.read();
+      if (chunk.done || signal.aborted) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      if (buffer.length > 65536) throw new SyntaxError();
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart()).join("\n");
+        if (!data) continue;
+        const event = JSON.parse(data);
+        if (event.done === true) return { ...event, reply };
+        if (typeof event.delta !== "string" || reply.length + event.delta.length > 16000) {
+          throw new SyntaxError();
+        }
+        reply += event.delta;
+        onProgress?.(reply);
+      }
+    }
+    throw new Error("Incomplete stream");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+  }
+}
+
+export async function requestChat(payload, { headers = {}, timeoutMs = 30000, signal, onProgress } = {}) {
   const controller = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   let data;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: { "Content-Type": "application/json", ...(onProgress && { Accept: "text/event-stream" }), ...headers },
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal: requestSignal,
     });
-    data = await response.json();
+    data = response.ok && response.headers.get("content-type")?.startsWith("text/event-stream")
+      ? await readEvents(response, requestSignal, onProgress)
+      : await response.json();
+    requestSignal.throwIfAborted();
   } catch (error) {
+    if (signal?.aborted) throw new Error("已停止接收，暂时无法确认结果。");
     if (controller.signal.aborted) {
       throw new Error("等待回复超时，暂时无法确认结果。");
     }
