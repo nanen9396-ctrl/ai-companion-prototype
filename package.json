@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test src/chatRequest.test.js tests/*.test.js",
+    "test:e2e": "node --test tests/conversation.e2e.js",
+    "lint": "eslint src/App.jsx src/chatRequest*.js shared api/chat.js tests",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1"
@@ -15,5 +18,9 @@
     "react-dom": "19.2.0",
     "three": "0.160.0",
     "vite": "6.4.2"
+  },
+  "devDependencies": {
+    "eslint": "10.3.0",
+    "playwright-core": "1.55.1"
   }
 }

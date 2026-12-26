@@ -27,7 +27,8 @@ import {
   X,
 } from "lucide-react";
 import { LivingGamePanel } from "./LivingGamePanel.jsx";
-import { chatMessages, requestChat } from "./chatRequest.js";
+import { chatMessages, MAX_MESSAGE_LENGTH } from "../shared/conversation.js";
+import { requestChat } from "./chatRequest.js";
 import {
   applyMissionMove,
   applyPlantCare,
@@ -91,7 +92,7 @@ const periodOptions = [
 ];
 const hourOptions = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"));
 const minuteOptions = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"));
-const storageKeys = {
+const baseKeys = {
   messages: "ai-companion.messages",
   memories: "ai-companion.memories",
   notifications: "ai-companion.notifications",
@@ -155,9 +156,9 @@ const quickActions = [
   { key: "stay", label: "陪我一会儿", memory: "我靠近你，安静地陪了你一会儿", type: "action", icon: Moon },
 ];
 
-function loadStoredValue(key, fallback) {
+function loadStoredValue(key, fallback, storage = localStorage) {
   try {
-    const value = localStorage.getItem(key);
+    const value = storage.getItem(key);
     return value ? JSON.parse(value) : fallback;
   } catch {
     return fallback;
@@ -300,6 +301,33 @@ function ChibiFigure({ mood = "hug", label = "Q 版动作" }) {
 }
 
 export function App() {
+  const [account, setAccount] = useState(() => ({
+    activation: loadStoredValue(baseKeys.activation, null),
+  }));
+  useEffect(() => {
+    function syncAccount(event) {
+      if (event.key === baseKeys.activation || event.key === null) {
+        setAccount({ activation: loadStoredValue(baseKeys.activation, null) });
+      }
+    }
+    window.addEventListener("storage", syncAccount);
+    return () => window.removeEventListener("storage", syncAccount);
+  }, []);
+
+  const scope = account.activation?.userId ? `user:${account.activation.userId}` : "guest";
+  return <Companion key={scope} scope={scope} account={account} onActivate={setAccount} />;
+}
+
+function Companion({ scope, account, onActivate }) {
+  const { activation } = account;
+  const storageKeys = useMemo(() => {
+    const keys = { ...baseKeys };
+    for (const name of ["messages", "memories", "preferences", "userProfile", "notifications"]) {
+      keys[name] += `:${scope}`;
+    }
+    return keys;
+  }, [scope]);
+  const pending = useRef(false);
   const [mood, setMood] = useState(3);
   const [tasks, setTasks] = useState(initialTasks);
   const [activeScene, setActiveScene] = useState(null);
@@ -313,30 +341,29 @@ export function App() {
     return view === "memory" ? "memory" : "schedule";
   });
   const [activationCode, setActivationCode] = useState("");
-  const [redeemedCode, setRedeemedCode] = useState("");
+  const redeemedCode = activation?.code || "";
   const [newTaskTime, setNewTaskTime] = useState("20:00");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskNote, setNewTaskNote] = useState("");
-  const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages));
+  const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages, sessionStorage));
   const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, initialMemoryItems));
   const [notifications, setNotifications] = useState(() => loadStoredValue(storageKeys.notifications, []));
   const [preferences, setPreferences] = useState(() => loadStoredValue(storageKeys.preferences, ["gentle"]));
   const [notifiedTaskKeys, setNotifiedTaskKeys] = useState(() => loadStoredValue(storageKeys.notifiedTasks, []));
   const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
   const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
-  const [activation, setActivation] = useState(() => loadStoredValue(storageKeys.activation, null));
-  const [userProfile, setUserProfile] = useState(() => loadStoredValue(storageKeys.userProfile, null));
+  const [userProfile, setUserProfile] = useState(() => account.profile || loadStoredValue(storageKeys.userProfile, null));
   const [freeMessagesSent, setFreeMessagesSent] = useState(() => loadStoredValue(storageKeys.freeMessagesSent, 0));
   const [profilePanel, setProfilePanel] = useState(null);
   const [actionEffect, setActionEffect] = useState(null);
   const [activeReminder, setActiveReminder] = useState(null);
   const [showConversation, setShowConversation] = useState(false);
-  const [showProfileSetup, setShowProfileSetup] = useState(false);
-  const [profileDraft, setProfileDraft] = useState(() => loadStoredValue(storageKeys.userProfile, {
+  const [showProfileSetup, setShowProfileSetup] = useState(Boolean(account.needsProfile));
+  const [profileDraft, setProfileDraft] = useState(() => userProfile || {
     nickname: "",
     location: "",
     conversation_style: "",
-  }));
+  });
   const [devices, setDevices] = useState([]);
   const [deviceDraft, setDeviceDraft] = useState({ device_name: "", device_type: "灯" });
   const [showActivationCode, setShowActivationCode] = useState(false);
@@ -398,7 +425,7 @@ export function App() {
     .filter(Boolean);
 
   useEffect(() => {
-    localStorage.setItem(storageKeys.messages, JSON.stringify(messages.slice(-80)));
+    sessionStorage.setItem(storageKeys.messages, JSON.stringify(messages.slice(-80)));
   }, [messages]);
 
   useEffect(() => {
@@ -424,13 +451,6 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(storageKeys.appearance, JSON.stringify(appearance));
   }, [appearance]);
-
-  useEffect(() => {
-    if (activation) {
-      localStorage.setItem(storageKeys.activation, JSON.stringify(activation));
-      setRedeemedCode(activation.code || "");
-    }
-  }, [activation]);
 
   useEffect(() => {
     if (userProfile) localStorage.setItem(storageKeys.userProfile, JSON.stringify(userProfile));
@@ -772,13 +792,8 @@ export function App() {
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || "激活失败");
       const nextActivation = { code: code.toUpperCase(), userId: data.userId };
-      setActivation(nextActivation);
-      setRedeemedCode(nextActivation.code);
-      if (data.profile) {
-        setUserProfile(data.profile);
-        setProfileDraft(data.profile);
-      }
-      setShowProfileSetup(data.needsProfile !== false);
+      localStorage.setItem(baseKeys.activation, JSON.stringify(nextActivation));
+      onActivate({ activation: nextActivation, profile: data.profile, needsProfile: data.needsProfile !== false });
     } catch (error) {
       addNotification({ title: "激活失败", text: error.message, tab: "me" });
     }
@@ -864,37 +879,33 @@ export function App() {
     await fetchDevices();
   }
 
-  async function typeAssistantReply(text) {
-    const id = Date.now();
+  async function typeAssistantReply(text, turnId) {
     const time = nowLabel();
     const chars = Array.from(text || "我在。你慢慢说。");
-    setMessages((current) => [...current, { id, from: "him", text: "", time }]);
+    setMessages((current) => [...current, { turnId, from: "him", text: "", time, unconfirmed: true }]);
 
     for (let index = 0; index < chars.length; index += 2) {
       await wait(28);
       const nextText = chars.slice(0, index + 2).join("");
       setMessages((current) =>
-        current.map((message) => (message.id === id ? { ...message, text: nextText } : message)),
+        current.map((message) => (message.turnId === turnId && message.from === "him"
+          ? { ...message, text: nextText, unconfirmed: index + 2 < chars.length }
+          : message)),
       );
     }
   }
 
+  const quotaReached = !isActivated && freeMessagesSent >= 10;
+
   async function sendMessage(forcedText) {
     const text = (forcedText ?? draft).trim();
-    if (!text || isReplying) return;
-    if (!isActivated && freeMessagesSent >= 10) {
-      setMessages((current) => [
-        ...current,
-        { from: "system", text: "功能受限，不可用。首页免费对话已用完，请先在「我的」输入激活码。", time: nowLabel() },
-      ]);
-      return;
-    }
-
-    const outgoing = { from: "me", text, time: nowLabel(), unconfirmed: true };
+    if (!text || pending.current || quotaReached) return;
+    pending.current = true;
+    const turnId = crypto.randomUUID();
+    const outgoing = { turnId, from: "me", text, time: nowLabel(), unconfirmed: true };
     const nextMessages = [...messages, outgoing];
     setModelTone(inferModelTone(text, mood));
     setMessages(nextMessages);
-    rememberMessage(text);
     setDraft("");
     setShowTools(false);
     setShowEmoji(false);
@@ -918,7 +929,8 @@ export function App() {
         refresh = fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
-      await Promise.all([typeAssistantReply(data.reply), refresh]);
+      rememberMessage(text);
+      await Promise.all([typeAssistantReply(data.reply, turnId), refresh]);
       if (!isActivated) setFreeMessagesSent((count) => count + 1);
     } catch (error) {
       setMessages((current) => [
@@ -926,6 +938,7 @@ export function App() {
         { from: "system", text: error.message, time: nowLabel() },
       ]);
     } finally {
+      pending.current = false;
       setIsReplying(false);
     }
   }
@@ -1329,11 +1342,12 @@ export function App() {
             </div>
           )}
           <input
+            maxLength={MAX_MESSAGE_LENGTH}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={isReplying ? "等他回复中..." : "有什么想对他说..."}
+            placeholder={quotaReached ? "本次免费体验已用完" : isReplying ? "等他回复中..." : "有什么想对他说..."}
             aria-label={`输入给${companionName}的消息`}
-            disabled={isReplying}
+            disabled={isReplying || quotaReached}
           />
           <button
             className="icon-button"
@@ -1355,7 +1369,7 @@ export function App() {
               ))}
             </div>
           )}
-          <button className="send-button" type="submit" aria-label="发送" disabled={isReplying}>
+          <button className="send-button" type="submit" aria-label="发送" disabled={isReplying || quotaReached}>
             <Send size={22} />
           </button>
         </form>
@@ -1583,7 +1597,14 @@ export function App() {
               <button className="modal-close" type="button" onClick={() => setShowConversation(false)} aria-label="关闭">
                 <X size={22} />
               </button>
-              <h2>全部对话</h2>
+              <h2>全部对话 <button className="link-button" type="button" disabled={isReplying}
+                onClick={() => {
+                  setMessages((current) => [...current, {
+                    boundary: true, from: "system", text: "新对话已开始", time: nowLabel(),
+                  }]);
+                  setDraft("");
+                  setShowConversation(false);
+                }}>开启新对话</button></h2>
               <div className="conversation-scroll">
                 {messages.map((message, index) => (
                   <div className={`message ${message.from}`} key={`${message.time}-${index}-full`}>

@@ -1,14 +1,3 @@
-export function chatMessages(history, text) {
-  const messages = history
-    .filter((message) => message.from === "him" || (message.from === "me" && !message.unconfirmed))
-    .slice(-11)
-    .map((message) => ({
-      role: message.from === "him" ? "assistant" : "user",
-      content: message.text,
-    }));
-  return [...messages, { role: "user", content: text }];
-}
-
 export async function requestChat(payload, { headers = {}, timeoutMs = 30000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
