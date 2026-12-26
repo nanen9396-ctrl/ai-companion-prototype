@@ -441,6 +441,7 @@ function Companion({ scope, account, onActivate }) {
   const [confirmed, setConfirmed] = useState([]);
   const [albumOpen, setAlbumOpen] = useState(false);
   const [story, setStory] = useState(null);
+  const currentScene = storyScene(story);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState([]);
@@ -1310,9 +1311,9 @@ function Companion({ scope, account, onActivate }) {
               {story && (
                 <div className="story-scene">
                   <h3>{stories[story.id].title}</h3>
-                  <p>{storyScene(story).text}</p>
-                  {storyScene(story).choices.map((choice, index) => (
-                    <button type="button" key={choice} onClick={() => setStory(current => storyChoice(current, index))}>{choice}</button>
+                  <p>{currentScene.text}</p>
+                  {currentScene.choices.map((choice, index) => (
+                    <button type="button" key={choice} onClick={() => setStory(storyChoice(story, index))}>{choice}</button>
                   ))}
                   <button type="button" onClick={() => setStory({ id: story.id, step: 0, choices: [] })}>重新开始</button>
                   <button type="button" onClick={() => setStory(null)}>退出故事</button>

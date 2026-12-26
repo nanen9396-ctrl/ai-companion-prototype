@@ -313,13 +313,31 @@ for (const width of [390, 1440]) {
       await page.getByRole("button", { name: title }).click();
       const story = page.getByRole("region", { name: "虚构分支故事" });
       await story.getByText(/AI 虚构情境/).waitFor();
-      await story.getByRole("button", { name: "重新开始" }).click();
-      for (let step = 0; step < 10; step++) {
-        await story.locator(".story-scene button").first().click();
+      const panel = story.locator(".story-scene");
+      const choices = panel.locator("button");
+      const start = await panel.locator("p").innerText();
+      const routes = [];
+      const endings = [];
+      for (const first of [0, 1]) {
+        await choices.nth(first).click();
+        routes.push(await choices.first().innerText());
+        for (let step = 1; step < 10; step++) await choices.first().click();
+        assert.equal(await choices.count(), 2);
+        endings.push(await panel.locator("p").innerText());
+        await story.getByRole("button", { name: "重新开始" }).click();
+        assert.equal(await panel.locator("p").innerText(), start);
       }
-      assert.match(await story.locator(".story-scene p").innerText(), /继续|故事/);
-      await story.getByRole("button", { name: "退出故事" }).click();
+      assert.notEqual(routes[0], routes[1]);
+      assert.notEqual(endings[0], endings[1]);
+      if (title.includes("便利店")) {
+        for (let step = 0; step < 4; step++) await choices.first().click();
+        await story.getByText("关上故事", { exact: true }).click();
+      } else {
+        await choices.first().click();
+        await story.getByText("退出故事").click();
+      }
       await story.getByRole("button", { name: title }).waitFor();
+      assert.equal(await panel.count(), 0);
     }
     await page.reload();
     await page.getByRole("button", { name: "南屿 · 雨天咖啡馆" }).waitFor();
