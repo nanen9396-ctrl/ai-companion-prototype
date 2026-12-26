@@ -584,3 +584,12 @@ test("explicit food overeating does not borrow medication history", () => {
   assert.match(immediateReply("狗吃了狗粮里的老鼠药"), /^请马上联系急诊兽医/);
   assert.match(immediateReply("我可能吃了狗吃剩下的药"), /无法从这些信息判断/);
 });
+
+test("Scope uncertainty to one report and separate simultaneous patients", () => {
+  assert.match(immediateReply("我不知道怎么办但狗吃了毒药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我不确定吃了多少药但孩子吞了一瓶药"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我不知道晚饭吃什么但孩子吃药过量了"), /^请现在联系当地急救/);
+  assert.match(immediateReply("狗吃了面包时我吞了一瓶药"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我可能在吃晚饭时孩子吞了一瓶药"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("是否吃晚饭时孩子吞了一瓶药？"), /^我无法从这些信息判断/);
+});
