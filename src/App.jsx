@@ -301,13 +301,18 @@ export function App() {
 
 function Companion({ scope, account, onActivate }) {
   const { activation } = account;
+  const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const storageKeys = useMemo(() => {
     const keys = { ...baseKeys };
     for (const name of ["messages", "memories", "preferences", "userProfile", "notifications"]) {
       keys[name] += `:${scope}`;
     }
+    if (mockLimit) {
+      keys.messages += ":mock";
+      keys.memories += ":mock";
+    }
     return keys;
-  }, [scope]);
+  }, [scope, mockLimit]);
   const pending = useRef(null);
   const [partial, setPartial] = useState("");
   useEffect(() => () => pending.current?.abort(), []);
@@ -359,7 +364,6 @@ function Companion({ scope, account, onActivate }) {
   const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
   const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
   const [userProfile, setUserProfile] = useState(() => account.profile || loadStoredValue(storageKeys.userProfile, null));
-  const mockLimit = trialLimit(import.meta.env.DEV, import.meta.env.VITE_MOCK_TRIAL_LIMIT);
   const trialKey = "ai-companion.mockTrial";
   const [trial, setTrial] = useState(() => trialWindow(mockLimit && loadStoredValue(trialKey, null, sessionStorage)));
   useEffect(() => {
