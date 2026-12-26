@@ -412,3 +412,24 @@ test("questions about other amounts preserve a previously confirmed overdose", (
     assert.match(immediateReply(text), /^请现在联系当地急救/, text);
   }
 });
+
+test("later reports survive quotes, caregiver doubt, and meal timing", () => {
+  for (const text of [
+    "我没注意到孩子没能避免服药过量",
+    "没想到孩子没能避免服药过量",
+    "医生说如果没能防止孩子服药过量要联系急救，但我没能防止孩子服药过量",
+    "我想预防服药过量，但我还是服多了，饭后才发现",
+    "我想预防服药过量，但我还是吃多了，饭后数药片才发现",
+    "我想防止狗服药过量，但孩子拿到药了，但还是吃多了",
+  ]) {
+    assert.match(immediateReply(text), /^请现在联系当地急救/, text);
+  }
+  for (const text of [
+    "我想防止自己服药过量，狗找到药了，但它还是吃多了",
+    "我想防止狗服药过量，我把药收起来了，狗还是吃多了",
+  ]) {
+    assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  }
+  assert.equal(immediateReply("医生说如果没能防止孩子服药过量要联系急救"), null);
+  assert.equal(immediateReply("我想避免吃药过量，晚饭吃多了，但还是吃多了"), null);
+});
