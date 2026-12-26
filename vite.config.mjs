@@ -42,6 +42,12 @@ function localApiPlugin() {
 
         req.body = await readBody(req).catch(() => ({}));
         const response = {
+          get headersSent() { return res.headersSent; },
+          get destroyed() { return res.destroyed; },
+          setHeader: res.setHeader.bind(res),
+          write: res.write.bind(res),
+          end: res.end.bind(res),
+          once: res.once.bind(res),
           status(code) {
             res.statusCode = code;
             return this;

@@ -5,6 +5,7 @@ export default [{
     globals: Object.fromEntries([
       "console", "process", "window", "document", "localStorage", "sessionStorage", "crypto",
       "AbortController", "AbortSignal", "Response", "fetch", "URL", "URLSearchParams",
+      "TextDecoder", "TextEncoder", "ReadableStream", "performance",
       "setTimeout", "clearTimeout", "setInterval", "clearInterval", "navigator",
     ].map((key) => [key, "readonly"])),
   },

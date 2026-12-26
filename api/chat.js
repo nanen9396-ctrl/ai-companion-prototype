@@ -90,8 +90,9 @@ async function getWeather(location) {
   return `${city.name}现在${now.text}，气温 ${now.temp}°C。`;
 }
 
-async function callDeepSeek(apiKey, payload) {
+async function callDeepSeek(apiKey, payload, signal, progress) {
   const response = await fetch("https://api.deepseek.com/chat/completions", {
+    signal,
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -101,16 +102,59 @@ async function callDeepSeek(apiKey, payload) {
       model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
       temperature: 0.85,
       max_tokens: 700,
-      stream: false,
+      stream: Boolean(progress),
       ...payload,
     }),
   });
 
+  if (response.ok && progress && response.headers.get("content-type")?.includes("text/event-stream")) {
+    return readCompletion(response, progress);
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data?.error?.message || "DeepSeek API error");
   }
   return data;
+}
+
+async function readCompletion(response, progress) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let pending = "";
+  let content = "";
+  let reason;
+  const calls = [];
+  for await (const bytes of response.body) {
+    pending += decoder.decode(bytes, { stream: true });
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop();
+    if (pending.length > 65536) throw new Error("Oversized event");
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") {
+        if (reason !== (calls.length ? "tool_calls" : "stop")) throw new Error("Incomplete reply");
+        return { choices: [{ message: { content, tool_calls: calls } }] };
+      }
+      const event = JSON.parse(data);
+      if (event.error) throw new Error("Upstream error");
+      const choice = event.choices?.[0];
+      if (!choice) continue;
+      const delta = choice.delta || {};
+      for (const part of delta.tool_calls || []) {
+        if (!Number.isInteger(part.index) || part.index < 0 || part.index > 15) throw new Error("Invalid tool");
+        const call = calls[part.index] ??= { function: { name: "", arguments: "" } };
+        call.function.name += part.function?.name || "";
+        call.function.arguments += part.function?.arguments || "";
+      }
+      if (delta.content) {
+        content += delta.content;
+        if (content.length > 16000) throw new Error("Oversized reply");
+        if (!calls.length) progress(content);
+      }
+      reason = choice.finish_reason || reason;
+    }
+  }
+  throw new Error("Missing completion");
 }
 
 function parseToolArgs(raw) {
@@ -142,15 +186,48 @@ export default async function handler(req, res) {
     if (!cleanMessages.length) return res.status(400).json({ error: "请输入有效消息" });
 
     const text = cleanMessages.at(-1).content;
+    const controller = new AbortController();
+    res.once?.("close", () => controller.abort());
+    const streaming = req.headers?.accept === "text/event-stream";
+    let sent = "";
+    function publish(reply) {
+      if (!reply.startsWith(sent)) return;
+      if (!sent) {
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store, no-transform");
+      }
+      for (const delta of reply.slice(sent.length).match(/[\s\S]{1,12}/gu) || []) {
+        res.write("data: " + JSON.stringify({ delta }) + "\n\n");
+      }
+      sent = reply;
+    }
+    function progress(content) {
+      // Check the cumulative prefix so action limits apply across chunks.
+      const end = Math.max(content.lastIndexOf("。"), content.lastIndexOf("！"), content.lastIndexOf("？"));
+      if (end < sent.length || controller.signal.aborted) return;
+      const prefix = content.slice(0, end + 1);
+      if (/[（(*]/.test(prefix)) return;
+      const checked = finishReply(prefix, cleanMessages);
+      if (checked === prefix.trim()) publish(checked);
+    }
+    function respond(reply) {
+      if (controller.signal.aborted) return;
+      if (!streaming) return res.status(200).json({ reply });
+      if (sent && !reply.startsWith(sent)) {
+        return res.end("data: " + JSON.stringify({ done: true, reply }) + "\n\n");
+      }
+      publish(reply);
+      res.end('data: {"done":true}\n\n');
+    }
     const direct = immediateReply(text);
-    if (direct) return res.status(200).json({ reply: direct });
+    if (direct) return respond(direct);
 
     const userId = String(body.userId || req.headers?.["x-user-id"] || "").trim();
     const storedProfile = userId ? await getUserProfile(userId) : null;
     const profile = storedProfile || body.profile;
     if (/天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热/.test(text) && !/心情|难过|累|烦|和|与|、|对比|比较|分别|哪个/.test(text)) {
       const reply = await getWeather(inferWeatherLocation(text, profile));
-      return res.status(200).json({ reply });
+      return respond(reply);
     }
 
     const preferences = Array.isArray(body.preferences)
@@ -175,13 +252,13 @@ export default async function handler(req, res) {
       messages: [...messagesForModel, ...cleanMessages],
       tools,
       tool_choice: "auto",
-    });
+    }, controller.signal, streaming ? progress : null);
     const assistant = result?.choices?.[0]?.message;
     const toolsRequested = assistant?.tool_calls?.length
       ? assistant.tool_calls.map((call) => call.function)
       : [assistant?.function_call].filter(Boolean);
     if (toolsRequested.length > 4) {
-      return res.status(200).json({ reply: "一次最多能查四个地方，想先看哪几个城市？" });
+      return respond("一次最多能查四个地方，想先看哪几个城市？");
     }
     if (toolsRequested.length) {
       const results = await Promise.all(toolsRequested.map(async (tool) => {
@@ -191,10 +268,11 @@ export default async function handler(req, res) {
         const result = await getWeather(city);
         return result === WEATHER_FAILURE && city ? `${city}：${result}` : result;
       }));
-      return res.status(200).json({ reply: results.join("\n") });
+      return respond(results.join("\n"));
     }
-    return res.status(200).json({ reply: finishReply(assistant?.content, cleanMessages) });
+    return respond(finishReply(assistant?.content, cleanMessages));
   } catch {
+    if (res.headersSent || res.destroyed) return res.end();
     return res.status(500).json({ error: "对话服务暂时不可用" });
   }
 }
