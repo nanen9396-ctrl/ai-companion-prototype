@@ -1,3 +1,4 @@
+import { feedbackChoices, rateReply } from "../shared/feedback.js";
 import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
 import { changeMemory, memoryRequest, readMemories, relevantMemory } from "../shared/memory.js";
 import { immediateReply } from "../shared/dialogue.js";
@@ -346,6 +347,30 @@ function Companion({ scope, account, onActivate }) {
   const [newTaskNote, setNewTaskNote] = useState("");
   const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages, sessionStorage));
   const memoryStore = scope === "guest" ? sessionStorage : localStorage;
+  const feedbackKey = "ai-companion.feedback:" + scope;
+  const [feedback, setFeedback] = useState(() => loadStoredValue(feedbackKey, {}, memoryStore));
+  const [feedbackError, setFeedbackError] = useState(false);
+
+  function feedbackButtons(message) {
+    if (message.from !== "him" || !message.turnId || message.unconfirmed) return null;
+    return (
+      <div className="reply-feedback" role="group" aria-label="评价此条回复">
+        {Object.entries(feedbackChoices).map(([choice, label]) => (
+          <button key={choice} type="button" aria-pressed={feedback[message.turnId] === choice} onClick={() => {
+            try {
+              setFeedback(rateReply(memoryStore, feedbackKey, message.turnId, choice));
+              setFeedbackError(false);
+            } catch {
+              setFeedbackError(true);
+            }
+          }}>
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   const memoryKey = storageKeys.memories + ":confirmed";
   const [confirmed, setConfirmed] = useState([]);
   const [proposal, setProposal] = useState(null);
@@ -1083,6 +1108,7 @@ function Companion({ scope, account, onActivate }) {
                   <div className={`message ${message.from}`} key={`${message.time}-${index}`}>
                     <p>{message.text}</p>
                     <span>{message.time}</span>
+                    {feedbackButtons(message)}
                     {message.type === "mood" && (
                       <div className="chat-mood-options" role="group" aria-label="聊天内选择心情">
                         {moods.map((item, moodIndex) => (
@@ -1115,6 +1141,7 @@ function Companion({ scope, account, onActivate }) {
                 </div>
               )}
               {notice && <p role="status">{notice}</p>}
+              {feedbackError && <p role="status">反馈暂未保存。</p>}
               {!isActivated && mockLimit > 0 && (
                 <p className="trial-status">本地体验额度 · 剩余 {remaining}/{mockLimit} 条 · 每 24 小时重置</p>
               )}
@@ -1711,6 +1738,7 @@ function Companion({ scope, account, onActivate }) {
                   <div className={`message ${message.from}`} key={`${message.time}-${index}-full`}>
                     <p>{message.text}</p>
                     <span>{message.time}</span>
+                    {feedbackButtons(message)}
                   </div>
                 ))}
               </div>
