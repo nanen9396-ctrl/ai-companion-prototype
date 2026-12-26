@@ -440,6 +440,20 @@ function Companion({ scope, account, onActivate }) {
 
   const [confirmed, setConfirmed] = useState([]);
   const [albumOpen, setAlbumOpen] = useState(false);
+
+  function downloadAlbum() {
+    try {
+      const data = albumExport(memoryStore, memoryKey);
+      const url = URL.createObjectURL(new window.Blob([data], { type: "application/json;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "乙伴记忆相册.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      setNotice("暂时无法导出本地记忆。");
+    }
+  }
   const [story, setStory] = useState(null);
   const currentScene = storyScene(story);
   const [proposal, setProposal] = useState(null);
@@ -642,20 +656,6 @@ function Companion({ scope, account, onActivate }) {
       return relevantMemory(readMemories(memoryStore, memoryKey), text)?.text;
     } catch {
       return undefined;
-    }
-  }
-
-  function downloadAlbum() {
-    try {
-      const data = albumExport(memoryStore, memoryKey);
-      const url = URL.createObjectURL(new window.Blob([data], { type: "application/json;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "乙伴记忆相册.json";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    } catch {
-      setNotice("暂时无法导出本地记忆。");
     }
   }
 
