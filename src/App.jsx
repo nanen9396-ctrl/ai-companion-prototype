@@ -1,3 +1,4 @@
+import Checkin from "./Checkin.jsx";
 import { nextRitual } from "../shared/ritual.js";
 import { feedbackChoices, rateReply } from "../shared/feedback.js";
 import { trialDay, trialLimit, trialWindow } from "../shared/trial.js";
@@ -341,7 +342,7 @@ function Companion({ scope, account, onActivate }) {
   });
   const [recordView, setRecordView] = useState(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    return ["memory", "story"].includes(view) ? view : "schedule";
+    return ["memory", "story", "checkin"].includes(view) ? view : "schedule";
   });
   const [activationCode, setActivationCode] = useState("");
   const redeemedCode = activation?.code || "";
@@ -1298,9 +1299,13 @@ function Companion({ scope, account, onActivate }) {
             记忆时间线
           </button>
           <button className={recordView === "story" ? "active" : ""} type="button" onClick={() => setRecordView("story")}>分支故事</button>
+          <button className={recordView === "checkin" ? "active" : ""} type="button" onClick={() => setRecordView("checkin")}>状态打卡</button>
         </div>
 
         <div className={`content-grid record-${recordView}`}>
+          {activeTab === "record" && recordView === "checkin" && (
+            <Checkin storageKey={"ai-companion.journal:" + JSON.stringify([scope, mockLimit > 0])} onSkip={() => setActiveTab("home")} />
+          )}
           {recordView === "story" && (
             <section className="surface story-panel" aria-label="虚构分支故事">
               <h2>南屿的虚构故事</h2>
