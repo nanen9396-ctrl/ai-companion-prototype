@@ -568,3 +568,19 @@ test("packaging denial and medication mixed with meals stay attached to the righ
   assert.equal(immediateReply("我阻止了狗吃药"), null);
   assert.equal(immediateReply("狗吃了很多面包"), null);
 });
+
+test("meal-time action splits preserve uncertainty and drug objects", () => {
+  assert.match(immediateReply("狗吃了孩子吃剩下的药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("狗吃晚饭时我吞了一瓶药"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我吞了一瓶药并没有找到说明书"), /^请现在联系当地急救/);
+  assert.match(immediateReply("我不确定饭后我吃了多少药"), /无法从这些信息判断/);
+  assert.match(immediateReply("我不确定饭后我吃了整瓶药"), /无法从这些信息判断/);
+});
+
+test("explicit food overeating does not borrow medication history", () => {
+  for (const text of ["女儿吃了药，她晚饭吃多了", "女儿吃了药，女儿吃了很多晚饭", "我吃了药，孩子在旁边，吃多了零食"]) {
+    assert.equal(immediateReply(text), null, text);
+  }
+  assert.match(immediateReply("狗吃了狗粮里的老鼠药"), /^请马上联系急诊兽医/);
+  assert.match(immediateReply("我可能吃了狗吃剩下的药"), /无法从这些信息判断/);
+});
