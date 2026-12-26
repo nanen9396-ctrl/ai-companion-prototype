@@ -169,10 +169,6 @@ function nowLabel() {
   return new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function memoryFromText(text) {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean.length < 4 || emojiOptions.includes(clean)) return "";
@@ -327,7 +323,9 @@ function Companion({ scope, account, onActivate }) {
     }
     return keys;
   }, [scope]);
-  const pending = useRef(false);
+  const pending = useRef(null);
+  const [partial, setPartial] = useState("");
+  useEffect(() => () => pending.current?.abort(), []);
   const [mood, setMood] = useState(3);
   const [tasks, setTasks] = useState(initialTasks);
   const [activeScene, setActiveScene] = useState(null);
@@ -879,28 +877,13 @@ function Companion({ scope, account, onActivate }) {
     await fetchDevices();
   }
 
-  async function typeAssistantReply(text, turnId) {
-    const time = nowLabel();
-    const chars = Array.from(text || "我在。你慢慢说。");
-    setMessages((current) => [...current, { turnId, from: "him", text: "", time, unconfirmed: true }]);
-
-    for (let index = 0; index < chars.length; index += 2) {
-      await wait(28);
-      const nextText = chars.slice(0, index + 2).join("");
-      setMessages((current) =>
-        current.map((message) => (message.turnId === turnId && message.from === "him"
-          ? { ...message, text: nextText, unconfirmed: index + 2 < chars.length }
-          : message)),
-      );
-    }
-  }
-
   const quotaReached = !isActivated && freeMessagesSent >= 10;
 
   async function sendMessage(forcedText) {
     const text = (forcedText ?? draft).trim();
     if (!text || pending.current || quotaReached) return;
-    pending.current = true;
+    const controller = new AbortController();
+    pending.current = controller;
     const turnId = crypto.randomUUID();
     const outgoing = { turnId, from: "me", text, time: nowLabel(), unconfirmed: true };
     const nextMessages = [...messages, outgoing];
@@ -918,19 +901,18 @@ function Companion({ scope, account, onActivate }) {
         userId: activation?.userId,
         profile: userProfile,
         devices,
-      });
-      setMessages((current) => current.map((message) =>
+      }, { signal: controller.signal, onProgress: setPartial });
+      const reply = { turnId, from: "him", text: data.reply, time: nowLabel() };
+      setMessages((current) => [...current.map((message) =>
         message === outgoing ? { ...message, unconfirmed: false } : message
-      ));
-      let refresh;
+      ), reply]);
       if (Array.isArray(data.devices)) {
         setDevices(data.devices);
       } else if (isActivated) {
-        refresh = fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
+        fetchDevices(5000).catch(() => console.warn("设备状态刷新失败"));
       }
       setModelTone(inferModelTone(data.reply, mood));
       rememberMessage(text);
-      await Promise.all([typeAssistantReply(data.reply, turnId), refresh]);
       if (!isActivated) setFreeMessagesSent((count) => count + 1);
     } catch (error) {
       setMessages((current) => [
@@ -938,7 +920,8 @@ function Companion({ scope, account, onActivate }) {
         { from: "system", text: error.message, time: nowLabel() },
       ]);
     } finally {
-      pending.current = false;
+      pending.current = null;
+      setPartial("");
       setIsReplying(false);
     }
   }
@@ -1033,7 +1016,7 @@ function Companion({ scope, account, onActivate }) {
                 ))}
                 {isReplying && messages.at(-1)?.from !== "him" && (
                   <div className="message him typing">
-                    <p>他正在回复...</p>
+                    <p role="status">{partial || "正在输入…"}</p>
                   </div>
                 )}
               </div>
@@ -1369,9 +1352,15 @@ function Companion({ scope, account, onActivate }) {
               ))}
             </div>
           )}
-          <button className="send-button" type="submit" aria-label="发送" disabled={isReplying || quotaReached}>
-            <Send size={22} />
-          </button>
+          {isReplying ? (
+            <button key="stop" className="send-button" type="button" aria-label="停止接收" onClick={() => pending.current?.abort()}>
+              <X size={22} />
+            </button>
+          ) : (
+            <button key="send" className="send-button" type="submit" aria-label="发送" disabled={quotaReached}>
+              <Send size={22} />
+            </button>
+          )}
         </form>
 
         <section className="surface personal-center" aria-labelledby="personal-title">

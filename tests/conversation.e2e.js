@@ -129,3 +129,53 @@ for (const width of [390, 1440]) {
     assert.deepEqual(errors, []);
   });
 }
+
+for (const width of [390, 1440]) {
+  test("SSE recovery " + width, async t => {
+    const context = await browser.newContext({ viewport: { width, height: 844 } });
+    t.after(() => context.close());
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
+      return route.continue();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(4000);
+    await page.addInitScript(() => {
+      const original = window.fetch;
+      window.posts = [];
+      window.fetch = async (url, options) => {
+        if (url !== "/api/chat") return original(url, options);
+        const { messages } = JSON.parse(options.body);
+        window.posts.push(messages);
+        return new Response(new ReadableStream({
+          start(controller) {
+            window.emit = data => controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify(data) + "\n\n"));
+            window.emit({ delta: "第一句。" });
+            if (messages.at(-1).content === "断流") controller.close();
+          },
+        }), { headers: { "Content-Type": "text/event-stream" } });
+      };
+    });
+    await page.goto(origin);
+    const input = page.locator(".composer input");
+    for (const text of ["取消", "断流", "恢复"]) {
+      await input.fill(text);
+      const start = performance.now();
+      await input.press("Enter");
+      if (text !== "断流") {
+        await page.locator(".typing").getByText("第一句。").waitFor();
+        const latency = performance.now() - start;
+        t.diagnostic("first visible delta " + latency.toFixed(1) + "ms");
+        assert.ok(latency < 1500);
+        if (text === "取消") await page.getByLabel("停止接收").click();
+        else await page.evaluate(() => window.emit({ done: true }));
+      }
+      await page.locator(".composer input:enabled").waitFor();
+    }
+    const posts = await page.evaluate(() => window.posts);
+    assert.equal(posts.length, 3);
+    assert.equal(posts[2].length, 1);
+  });
+}
