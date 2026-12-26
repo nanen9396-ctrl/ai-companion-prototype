@@ -26,9 +26,8 @@ function medicationReply(text) {
   for (const sentence of text.normalize("NFKC").split(/[。！？!?;\n]/)) {
     let humanIntake = false;
     for (const rawClause of sentence.split(",")) {
-      const clause = rawClause.trim();
-      if (!clause || nonReport.test(clause.replace(/^(我?)没忍住/, "$1"))
-          || /问了?医生.*(?:会怎么样|怎么处理)/.test(clause)) continue;
+      const clause = rawClause.split(/问了?医生/)[0].trim();
+      if (!clause || nonReport.test(clause.replace(/^(我?)没忍住/, "$1"))) continue;
       if (petIntake.test(clause) && intake.test(clause)) {
         petRisk = true;
         humanIntake = false;
