@@ -10,15 +10,16 @@ export default async function handler(req, res) {
     const { userId } = await requireActiveUser(req);
     if (req.method === "GET") {
       const record = await getUserState(userId);
-      return res.status(200).json({ state: record?.state || null, updatedAt: record?.updated_at || null });
+      return res.status(200).json({ state: record?.state || null, generation: record?.generation || null, updatedAt: record?.updated_at || null });
     }
     if (req.method === "PUT" || req.method === "POST") {
-      const record = await saveUserState(userId, parseBody(req).state);
+      const { state, generation } = parseBody(req);
+      const record = await saveUserState(userId, state, generation);
       return res.status(200).json({ state: record.state, updatedAt: record.updated_at });
     }
     if (req.method === "DELETE") {
-      await deleteUserState(userId);
-      return res.status(200).json({ ok: true });
+      const { generation } = await deleteUserState(userId);
+      return res.status(200).json({ ok: true, generation });
     }
     return res.status(405).json({ error: "Method not allowed" });
   } catch (error) {

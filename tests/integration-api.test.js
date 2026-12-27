@@ -105,3 +105,54 @@ test("state writes remain bound to active sessions, with legacy chat fields acce
   assert.equal(storedSecond.data.state, null);
   assert.equal((await invoke(state, body, {}, "PUT")).code, 401);
 });
+
+test("old writes cannot revive an account's cleared state, including after a later save", async () => {
+  const first = await invoke(activate, { code: "INTEGRATION-A" });
+  const auth = { authorization: "Bearer " + first.data.sessionToken };
+  const stale = { state: { messages: [{ from: "me", text: "删除前的合成记录" }] } };
+  assert.equal((await invoke(state, stale, auth, "PUT")).code, 200);
+  const cleared = await invoke(state, null, auth, "DELETE");
+  assert.ok(cleared.data.generation);
+  const empty = await invoke(state, null, auth, "GET");
+  assert.equal(empty.data.state, null);
+  assert.equal(empty.data.generation, cleared.data.generation);
+  assert.equal((await invoke(state, stale, auth, "PUT")).code, 409);
+  const fresh = { generation: empty.data.generation, state: { messages: [{ from: "me", text: "新的合成记录" }] } };
+  assert.equal((await invoke(state, fresh, auth, "PUT")).code, 200);
+  assert.equal((await invoke(state, stale, auth, "POST")).code, 409);
+  const latest = await invoke(state, null, auth, "GET");
+  assert.equal(latest.data.state.messages[0].text, "新的合成记录");
+  assert.ok(!Object.hasOwn(latest.data.state, "_generation"));
+  await invoke(state, null, auth, "DELETE");
+  assert.equal((await invoke(state, fresh, auth, "PUT")).code, 409);
+});
+
+test("Supabase deletion between a missed update and create cannot be overwritten", async t => {
+  const { saveUserState, deleteUserState } = await import("../server/models/userState.js");
+  t.mock.property(process, "env", { SUPABASE_URL: "https://store.invalid", SUPABASE_SERVICE_ROLE_KEY: "sb_secret_fixture" });
+  let row;
+  const methods = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const endpoint = new URL(url);
+    assert.equal(endpoint.hostname, "store.invalid");
+    if (endpoint.pathname.endsWith("/api_events")) return Response.json({});
+    const body = JSON.parse(options.body);
+    methods.push(options.method);
+    if (options.method === "PATCH") {
+      assert.equal(endpoint.searchParams.get("user_id"), "eq.fixture");
+      assert.equal(endpoint.searchParams.get("state->>_generation"), "is.null");
+      await deleteUserState("fixture");
+      return Response.json([]);
+    }
+    if (options.headers.Prefer.includes("merge-duplicates")) {
+      row = body;
+      return Response.json([]);
+    }
+    assert.match(options.headers.Prefer, /ignore-duplicates/);
+    return Response.json([]);
+  });
+  await assert.rejects(saveUserState("fixture", { messages: [{ from: "me", text: "stale" }] }), { statusCode: 409 });
+  assert.deepEqual(methods, ["PATCH", "POST", "POST"]);
+  assert.equal(row.state._cleared, true);
+  assert.ok(!JSON.stringify(row).includes("stale"));
+});

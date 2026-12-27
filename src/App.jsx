@@ -1,3 +1,4 @@
+import LegacyRecords from "./LegacyRecords.jsx";
 import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
 import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
 import { requestChat } from "./chatRequest.js";
@@ -388,6 +389,10 @@ export function App() {
 
   useEffect(() => {
     function accountChanged(event) {
+      if (event.key === scopedKey(accountScope(session?.userId), "stateGeneration") && event.newValue) {
+        window.location.reload();
+        return;
+      }
       if (event.key !== legacyKeys.activation) return;
       const latest = readLocal(legacyKeys.activation, null);
       if ((latest?.userId ?? null) === (session?.userId ?? null)) return;
@@ -586,6 +591,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [accountSessions, setAccountSessions] = useState([]);
   const cloudSaveTimerRef = useRef(null);
   const cloudWriteRef = useRef(null);
+  const generationKey = scopedKey(scope, "stateGeneration");
+  const generation = useRef(null);
   const livingRoomRequestRef = useRef(0);
   const homePortraitTimerRef = useRef(null);
   const homeAudioRef = useRef(null);
@@ -794,10 +801,22 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           setProfileDraft(account.profile);
         }
         const stateResponse = await fetch("/api/state", { headers: authHeaders() });
-        const data = await stateResponse.json().catch(() => ({}));
+        const data = await stateResponse.json();
         if (!stateResponse.ok) throw new Error(data.error || "云端记录读取失败");
+        if (cancelled) return;
+        generation.current = data.generation || null;
+        if (generation.current && readLocal(generationKey, null) !== generation.current) {
+          // A different device cleared the synchronized state. Never seed it
+          // from a stale local copy, even if this tab first opened offline.
+          const fields = ["messages", "activities", "preferences", "livingGame", "modelTone", "appearance"];
+          for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
+          for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
+          localStorage.setItem(generationKey, JSON.stringify(generation.current));
+          window.location.reload();
+          return;
+        }
         sessionValid = true;
-        if (cancelled || !data.state) return;
+        if (!data.state) return;
         const state = data.state;
         if (Array.isArray(state.messages)) setPrimaryMessages(state.messages);
         if (Array.isArray(state.memories)) setPrimaryMemories(state.memories);
@@ -844,8 +863,15 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       cloudWriteRef.current = fetch("/api/state", {
         method: "PUT",
         headers: sessionHeaders(true),
-        body: JSON.stringify({ state }),
-      }).catch((error) => console.error(error));
+        body: JSON.stringify({ state, generation: generation.current }),
+      }).then(response => {
+        if (response.status === 409) {
+          setCloudReady(false);
+          setNotice("云端记录已变更，当前页面已停止同步，请刷新。");
+        } else if (!response.ok) {
+          setNotice("本机记录尚未同步，请检查网络。");
+        }
+      }).catch(() => setNotice("本机记录尚未同步，请检查网络。"));
     }, 1200);
     return () => window.clearTimeout(cloudSaveTimerRef.current);
   }, [
@@ -1429,14 +1455,21 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     setCloudReady(false);
     window.clearTimeout(cloudSaveTimerRef.current);
     await cloudWriteRef.current;
+    let clearedGeneration;
     if (isActivated) {
       const response = await fetch("/api/state", { method: "DELETE", headers: sessionHeaders() });
       if (!response.ok) {
+        setCloudReady(true);
         setDataMessage("云端记录暂时无法清空，请稍后再试。");
         return;
       }
+      clearedGeneration = (await response.json()).generation;
     }
     const keep = new Set([
+      legacyKeys.messages,
+      legacyKeys.memories,
+      storageKeys.anonymousId,
+      storageKeys.freeMessagesSent,
       storageKeys.activation,
       storageKeys.userProfile,
       storageKeys.privacyAccepted,
@@ -1447,6 +1480,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       if (!keep.has(key)) localStorage.removeItem(key);
     });
     localCompanionData(scope, true);
+    if (clearedGeneration) writeLocal(generationKey, clearedGeneration);
     window.location.reload();
   }
 
@@ -1472,10 +1506,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       }
     }
     localCompanionData(scope, true);
-    localStorage.removeItem(legacyKeys.userProfile);
-    localStorage.removeItem(legacyKeys.messages);
-    localStorage.removeItem(legacyKeys.memories);
-    Object.values(storageKeys).forEach((key) => localStorage.removeItem(key));
+    for (const key of Object.values(storageKeys)) {
+      if (![legacyKeys.messages, legacyKeys.memories, legacyKeys.anonymousId, legacyKeys.freeMessagesSent].includes(key)) {
+        localStorage.removeItem(key);
+      }
+    }
     window.location.reload();
   }
 
@@ -2581,6 +2616,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
                   <span><strong>{activation?.cloudDurable ? "云端持久同步已开启" : "当前保存在本机"}</strong><small>{activation?.cloudDurable ? "换设备后可恢复已同步记录" : "配置正式数据库后开放跨设备恢复"}</small></span>
                 </p>
               </div>
+              {isActivated && cloudReady && <LegacyRecords archiveKey={scopedKey(scope, "nanyu:archive")} />}
               <div className="data-control-grid">
                 <button className="secondary-button" type="button" onClick={exportUserData} data-export-data>
                   导出我的数据
