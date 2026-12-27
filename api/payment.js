@@ -10,6 +10,7 @@ import {
   getPaymentProduct,
   getPaymentOrder,
   getPaymentOrderWithToken,
+  pendingShopOrder,
   listOwnedShopItems,
   refundPaymentOrder,
 } from "../server/models/payment.js";
@@ -109,8 +110,26 @@ async function createCheckout(req, res, body) {
     }
   }
   const service = alipayService();
-  const identity = createPaymentIdentity();
-  await createPaymentOrder(identity, { productId: product.id, userId: user?.userId || null });
+  let identity = createPaymentIdentity();
+  const options = { productId: product.id, userId: user?.userId || null };
+  let existing = user && await pendingShopOrder(user.userId, product.id);
+  if (!existing) {
+    try {
+      await createPaymentOrder(identity, options);
+    } catch (error) {
+      if (!user || error.statusCode !== 409) throw error;
+      existing = await pendingShopOrder(user.userId, product.id);
+      if (!existing) throw error;
+    }
+  }
+  // The same merchant order can be reopened without another payment record.
+  // Shop recovery uses the authenticated buyer; guest checkout keeps its token.
+  if (existing) {
+    if (existing.amount_cents !== product.amountCents) {
+      return res.status(409).json({ error: "待支付订单金额已变更，请先处理原订单。" });
+    }
+    identity = { orderId: existing.id };
+  }
   const baseUrl = appBaseUrl(req);
   const paymentHtml = service.createPaymentHtml({
     orderId: identity.orderId,
@@ -151,7 +170,13 @@ async function handleNotification(req, res) {
 async function queryCheckout(req, res, url) {
   const orderId = String(url.searchParams.get("order_id") || "");
   const token = String(url.searchParams.get("token") || "");
-  let order = await getPaymentOrderWithToken(orderId, token);
+  let order = await getPaymentOrder(orderId);
+  if (order && getPaymentProduct(order.product_id)?.kind === "shop") {
+    const buyer = await requireActiveUser(req);
+    if (!order.user_id || order.user_id !== buyer.userId) order = null;
+  } else if (order) {
+    order = await getPaymentOrderWithToken(orderId, token);
+  }
   if (!order) return res.status(404).json({ error: "订单不存在或查询凭证无效" });
 
   if (order.status === "pending" && url.searchParams.get("verify") === "1") {
@@ -159,6 +184,9 @@ async function queryCheckout(req, res, url) {
       const product = getPaymentProduct(order.product_id);
       if (!product) return res.status(409).json({ error: "订单商品不存在" });
       const query = await alipayService().queryOrder(order.id);
+      if (query.success && query.tradeStatus === "TRADE_CLOSED" && product.kind === "shop") {
+        order = await closePaymentOrder(order.id);
+      }
       if (query.success && ['TRADE_SUCCESS', 'TRADE_FINISHED'].includes(query.tradeStatus)) {
         if (Math.round(Number(query.amount) * 100) !== order.amount_cents) {
           return res.status(409).json({ error: "支付宝返回金额与订单不一致" });

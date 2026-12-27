@@ -430,6 +430,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const selectedKey = scopedKey(scope, "selected");
   const [character, setCharacter] = useState(() => companionFor(readLocal(selectedKey, null, sessionStorage)));
   const roleKey = name => scopedKey(scope, character.id + ":" + name);
+  const paymentKey = initialActivation ? roleKey("shopOrder") : legacyKeys.paymentOrder;
+  const paymentContext = useRef(null);
+  const [ownedIds, setOwnedIds] = useState([]);
+  useEffect(() => {
+    paymentContext.current = paymentKey;
+    return () => { paymentContext.current = null; };
+  }, [paymentKey]);
   const memoryKey = roleKey("confirmed");
   const ritualKey = roleKey("ritual");
   const feedbackKey = roleKey("feedback");
@@ -448,12 +455,19 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   function switchCompanion(id) {
     if (pending.current) return;
     const next = companionFor(id);
+    if (next.id === character.id) return;
     try { sessionStorage.setItem(selectedKey, JSON.stringify(next.id)); } catch { /* In-memory selection still works. */ }
     ++livingRoomRequestRef.current;
     setLivingSelection([]);
     setLivingFeedback("");
     setLivingMissionOpen(false);
     setCatalogMissions([]);
+    paymentContext.current = null;
+    if (initialActivation) setPaymentOrder(readLocal(scopedKey(scope, next.id + ":shopOrder"), null));
+    setShopPurchasingId("");
+    setShopPurchaseStatus("");
+    setGiftPreview(null);
+    setGiftReaction("");
     setCharacter(next);
     setDraft("");
     setProposal(null);
@@ -481,7 +495,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("payment") === "return") {
-      const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+      const pendingOrder = loadStoredValue(paymentKey, null);
       return pendingOrder?.kind === "shop" ? "smart" : "me";
     }
     const tab = params.get("tab");
@@ -494,7 +508,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [activationCode, setActivationCode] = useState("");
   const [purchaseStatus, setPurchaseStatus] = useState(activationStatus);
   const [shopPurchaseStatus, setShopPurchaseStatus] = useState("");
-  const [paymentOrder, setPaymentOrder] = useState(() => loadStoredValue(storageKeys.paymentOrder, null));
+  const [paymentOrder, setPaymentOrder] = useState(() => {
+    const order = readLocal(paymentKey, null);
+    if (initialActivation) return order?.kind === "shop" ? order : null;
+    return order?.kind === "shop" ? null : order;
+  });
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [shopPurchasingId, setShopPurchasingId] = useState("");
   const [newTaskTime, setNewTaskTime] = useState("20:00");
@@ -574,7 +592,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [livingFeedback, setLivingFeedback] = useState("");
   const [livingView, setLivingView] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+    const pendingOrder = loadStoredValue(paymentKey, null);
     return params.get("payment") === "return" && pendingOrder?.kind === "shop" ? "shop" : "mission";
   });
   const [livingMissionOpen, setLivingMissionOpen] = useState(false);
@@ -608,6 +626,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const modelState = modelStates[modelTone] || modelStates.calm;
   const outfits = isNanyu ? appearanceOptions : chiyanOutfits;
   const appearanceState = outfits.find((item) => item.key === appearance) || outfits[0];
+  const authorizedGame = useMemo(() => reconcileOwnedShopItems(livingGame, ownedIds), [livingGame, ownedIds]);
   const homeWeather = useMemo(() => inferHomeWeather(messages), [messages]);
   const homeCharacter = resolveHomeCharacter(appearanceState.key, modelState.tone);
 
@@ -675,20 +694,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }, [activation]);
 
   useEffect(() => {
-    if (paymentOrder) {
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(paymentOrder));
-    } else {
-      localStorage.removeItem(storageKeys.paymentOrder);
-    }
-  }, [paymentOrder]);
-
-  useEffect(() => {
     if (!paymentOrder?.orderId || (paymentOrder.kind !== "shop" && isActivated)) return undefined;
+    if (paymentOrder.kind === "shop" && (!isActivated || paymentOrder.characterId !== character.id || paymentOrder.owner !== scope)) return;
     const returnedFromAlipay = new URLSearchParams(window.location.search).get("payment") === "return";
     checkPendingPayment(paymentOrder, !returnedFromAlipay);
     const timer = window.setInterval(() => checkPendingPayment(paymentOrder, true), 4_000);
     return () => window.clearInterval(timer);
-  }, [paymentOrder?.orderId, isActivated]);
+  }, [paymentOrder?.orderId, isActivated, character.id, scope]);
 
   useEffect(() => {
     if (!activation?.sessionToken) return undefined;
@@ -698,7 +710,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "已拥有物品同步失败");
         if (cancelled || !Array.isArray(data.itemIds)) return;
-        setLivingGame((current) => reconcileOwnedShopItems(current, data.itemIds));
+        setOwnedIds(data.itemIds);
       })
       .catch((error) => console.error(error));
     return () => {
@@ -1136,7 +1148,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   function selectOwnedOutfit(outfitId) {
     setLivingGame((current) => {
-      if (outfitId !== "home" && !current.giftedIds.includes(outfitId)) return current;
+      if (outfitId !== "home" && !ownedIds.includes(outfitId)) return current;
       const outfitName = outfitId === "home"
         ? "夜居衬衫"
         : livingShopItems.find((item) => item.id === outfitId)?.name || "新衣服";
@@ -1160,13 +1172,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   function toggleOwnedLivingItem(item) {
+    if (!ownedIds.includes(item.id)) return;
     setLivingGame((current) => {
       const wasActive = item.category === "外观"
         ? current.outfitId === item.id
         : item.category === "礼物"
           ? current.giftId === item.id
           : current.decorId === item.id;
-      const next = toggleOwnedShopItem(current, item);
+      const next = toggleOwnedShopItem(reconcileOwnedShopItems(current, ownedIds), item);
       if (next === current) return current;
       const detail = wasActive
         ? item.category === "外观"
@@ -1563,6 +1576,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      if (paymentContext.current !== paymentKey) return;
       const nextOrder = {
         orderId: data.orderId,
         checkoutToken: data.checkoutToken,
@@ -1570,7 +1584,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         kind: "activation",
         status: "pending",
       };
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
       setPaymentOrder(nextOrder);
       setPurchaseStatus(`正在前往支付宝，请在收银台确认金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1592,15 +1606,17 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      if (paymentContext.current !== paymentKey) return;
       const nextOrder = {
+        owner: scope,
+        characterId: character.id,
         orderId: data.orderId,
-        checkoutToken: data.checkoutToken,
         productId: data.productId,
         itemId: data.itemId,
         kind: "shop",
         status: "pending",
       };
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
       setPaymentOrder(nextOrder);
       setShopPurchaseStatus(`正在前往支付宝，请确认「${item.name}」金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1611,16 +1627,30 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   async function checkPendingPayment(order = paymentOrder, silent = false) {
-    if (!order?.orderId || !order?.checkoutToken || paymentCheckRef.current) return false;
+    if (!order?.orderId || paymentCheckRef.current) return false;
+    const shop = order.kind === "shop";
+    if (shop && (!isActivated || order.owner !== scope || order.characterId !== character.id)) return false;
+    if (!shop && (isActivated || !order.checkoutToken)) return false;
+    const stillCurrent = () => paymentContext.current === paymentKey &&
+      readLocal(paymentKey, null)?.orderId === order.orderId;
     paymentCheckRef.current = true;
     const setStatus = order.kind === "shop" ? setShopPurchaseStatus : setPurchaseStatus;
     if (!silent) setStatus("正在向支付宝确认支付结果…");
     try {
-      const params = new URLSearchParams({ order_id: order.orderId, token: order.checkoutToken });
+      const params = new URLSearchParams({ order_id: order.orderId });
+      if (!shop) params.set("token", order.checkoutToken);
       if (!silent) params.set("verify", "1");
-      const response = await fetch(`/api/payment?${params}`);
+      const response = await fetch(`/api/payment?${params}`, { headers: shop ? sessionHeaders() : {} });
       const data = await response.json().catch(() => ({}));
+      if (!stillCurrent()) return false;
       if (!response.ok) throw new Error(data.error || "订单查询失败");
+      if (data.status === "closed" || data.status === "refunded") {
+        localStorage.removeItem(paymentKey);
+        setPaymentOrder(null);
+        setShopPurchasingId("");
+        setStatus("该订单已结束，可重新购买。");
+        return false;
+      }
       setPaymentOrder((current) => current ? { ...current, status: data.status } : current);
       if (data.status !== "fulfilled") {
         setStatus(data.verificationPending
@@ -1630,9 +1660,15 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
             : "尚未收到付款结果。完成支付后会自动激活。");
         return false;
       }
-      if (data.itemId) {
+      if (shop) {
+        if (data.itemId !== order.itemId || data.orderId !== order.orderId) return false;
+        const ownership = await fetch("/api/shop", { headers: sessionHeaders() });
+        const owned = await ownership.json();
+        if (!stillCurrent() || !ownership.ok || !Array.isArray(owned.itemIds) || !owned.itemIds.includes(data.itemId)) return false;
+        setOwnedIds(owned.itemIds);
         const item = livingShopItems.find((entry) => entry.id === data.itemId);
         if (!item) throw new Error("付款已确认，但商品资料暂时不可用");
+        localStorage.removeItem(paymentKey);
         experienceGift(item);
         setPaymentOrder(null);
         setShopPurchasingId("");
@@ -1642,7 +1678,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         window.history.replaceState({}, "", `${window.location.pathname}?tab=smart`);
         return true;
       }
-      if (!data.activationCode) throw new Error("付款已确认，但激活码尚未发放");
+      if (data.itemId || !data.activationCode) throw new Error("付款已确认，但激活码尚未发放");
       setActivationCode(data.activationCode);
       setPurchaseStatus("支付成功，正在为你绑定永久陪伴席位…");
       return redeemActivation(data.activationCode, true);
@@ -1812,7 +1848,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         preferences,
         profile: userProfile,
         devices,
-        livingContext: livingGame,
+        livingContext: authorizedGame,
       }, {
         headers: { ...sessionHeaders(true), "X-Anonymous-Id": getAnonymousId() },
         signal: controller.signal,
@@ -2196,7 +2232,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         <LivingGamePanel
           mission={activeLivingMission}
           visibleMissions={visibleLivingMissions}
-          livingGame={livingGame}
+          livingGame={authorizedGame}
           selection={livingSelection}
           feedback={livingFeedback}
           view={livingView}

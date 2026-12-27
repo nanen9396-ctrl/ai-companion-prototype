@@ -31,7 +31,7 @@ export function localCompanionData(scope, remove = false) {
   const entries = {};
   for (const key of Object.keys(localStorage)) {
     const start = scopedKey(scope, "");
-    if (!key.startsWith(start)) continue;
+    if (!key.startsWith(start) || key.endsWith(":shopOrder")) continue;
     if (remove) localStorage.removeItem(key);
     else entries[key.slice(start.length)] = readLocal(key, null);
   }
