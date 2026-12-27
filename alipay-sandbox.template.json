@@ -1,0 +1,16 @@
+{
+  "appId": "",
+  "appPrivatePkcsKey": "",
+  "alipayPublicKey": "",
+  "appPublicKey": "",
+  "merchantAccount": {
+    "email": "",
+    "userId": ""
+  },
+  "buyerAccount": {
+    "email": "",
+    "userId": "",
+    "logonPassword": "",
+    "payPassword": ""
+  }
+}

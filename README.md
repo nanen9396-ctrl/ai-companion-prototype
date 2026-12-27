@@ -2,7 +2,20 @@
 
 Mobile-first prototype for an otome-oriented AI companion and smart life assistant.
 
-## Local Preview
+> Current primary deliverable: the mobile-first React Web/PWA in `src/` and `public/`, continuously deployed through Vercel. The Mini Program is paused reference work.
+
+## Project Map
+
+- `src/` and `public/`: primary React Web/PWA frontend and media.
+- `api/`: Vercel server routes used by the Web app for chat, activation, Alipay checkout, reminders, content, devices and account data.
+- `miniprogram/`: paused native WeChat Mini Program reference.
+- `server/`: shared server-side authentication, safety, usage and persistence modules.
+- `supabase/functions/companion-chat/`: source for the deployed Supabase Edge Function.
+- `migrations/`: versioned SQL source for the Supabase database.
+- `tests/`: backend, Mini Program adapter and product regression tests.
+- `dist/`: generated Web build output; do not edit it.
+
+## Local Web Preview
 
 ```bash
 pnpm install
@@ -22,6 +35,8 @@ DEEPSEEK_MODEL=deepseek-v4-flash
 pnpm run build
 ```
 
+The production build includes a Web App Manifest and Service Worker. On supported mobile browsers, users can install the site from “我的 · 安装到手机”. Navigation checks the network first so a new Vercel deployment appears on the same link; API requests are never cached by the Service Worker.
+
 ## Continuous Deployment
 
 Recommended setup:
@@ -38,8 +53,26 @@ Recommended setup:
    - `QWEATHER_API_KEY`: the API Key created in the QWeather Console
    - `QWEATHER_API_HOST`: the project-specific API Host from QWeather Console Settings, e.g. `abcxyz.def.qweatherapi.com`. A copied full `https://.../` URL also works, but do not use `devapi.qweather.com` or a documentation placeholder.
    - `ACTIVATION_CODES`: comma-separated activation codes
+   - `PREMIUM_ACTIVATION_CODES`: optional comma-separated codes that grant preview premium entitlement
+   - `SESSION_SECRET`: random secret of at least 32 characters used to sign login sessions
+   - `SUPABASE_URL`: Supabase project URL for durable production data
+   - `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase service-role key; never use a `VITE_` prefix
+   - `COMPANION_NAME`: server-side public companion name used in the system prompt
+   - `VITE_APP_NAME`, `VITE_COMPANION_NAME`: public app and companion names used by the client
    - `AI_COMPANION_STORE_PATH`: optional local JSON-store path for prototype data
+   - `PUBLIC_APP_URL`: public Web origin, currently `https://yi.nanen.top`
+   - `ALIPAY_APP_ID`: Alipay web-payment application ID
+   - `ALIPAY_PRIVATE_KEY`: server-only application private key; PKCS#1 and PKCS#8 are normalized for the Node.js SDK
+   - `ALIPAY_APP_PUBLIC_KEY`: application public key uploaded under the same Alipay application; checked against the private key before checkout
+   - `ALIPAY_PUBLIC_KEY`: Alipay public key used to verify notifications
+   - `ALIPAY_SELLER_ID`: merchant PID used for notification field validation
+   - `ALIPAY_GATEWAY`: production uses `https://openapi.alipay.com/gateway.do`
+   - `PAYMENT_ADMIN_SECRET`: at least 32 random characters; protects server-only refund, refund-query and close operations
 5. Every future code update pushed to GitHub will update the same Vercel project link.
+
+For local Alipay sandbox work, copy `alipay-sandbox.template.json` to `.alipay-sandbox.json` and fill it with the sandbox's original values. The local server reads that file directly; it is ignored by Git and is never deployed. Website checkout uses `alipay.trade.page.pay`, while refund, refund query and close remain server-admin operations.
+
+Heart Shop purchases use the same signed Alipay flow. Product IDs and prices are fixed in `shared/shopCatalog.js`; the browser cannot choose an amount. Successful payment writes ownership to `user_shop_items`, `/api/shop` restores that ownership on other devices, and a completed refund removes the corresponding item. Apply migration `022_heart_shop_purchases.sql` before deploying this code.
 
 ## DeepSeek Chat
 
@@ -60,3 +93,13 @@ Prototype data uses a file-backed store when no production database adapter is c
 
 - `001_create_users_and_profiles.sql`
 - `002_create_devices.sql`
+- `003_create_user_states_and_reports.sql`
+
+For Vercel production, create a Supabase project, run all migrations in order, then configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SESSION_SECRET`. Without Supabase, Vercel's temporary filesystem is only suitable for local previews and disposable tests.
+
+## Launch Safety
+
+- Activation exchanges a code for a signed session. Protected APIs ignore client-supplied user IDs.
+- Activated users synchronize chat, memories, schedules, preferences, and living-game state through `/api/state`.
+- The personal center includes export, clear, account deletion, and content-report controls.
+- The first-run screen discloses AI identity and data use. A rational-use reminder appears after two hours of continuous use.

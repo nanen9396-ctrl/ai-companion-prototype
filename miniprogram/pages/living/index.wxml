@@ -1,0 +1,64 @@
+<view class="living-page">
+  <view class="house-stage">
+    <image class="house-image" src="{{houseImage}}" mode="aspectFill" />
+    <view class="house-scrim"></view>
+    <image class="companion-pose" src="{{poseImage}}" mode="widthFix" />
+    <view class="house-heading safe-top">
+      <text class="house-kicker">共同生活</text>
+      <text class="house-title">我们的小屋</text>
+    </view>
+
+    <scroll-view class="room-tabs" scroll-x="true" show-scrollbar="false">
+      <button
+        wx:for="{{rooms}}"
+        wx:key="id"
+        class="room-tab {{room === item.id ? 'active' : ''}}"
+        data-room="{{item.id}}"
+        bindtap="changeRoom"
+      >{{item.label}}</button>
+    </scroll-view>
+
+    <view wx:if="{{activated}}" class="hotspot-strip">
+      <button
+        wx:for="{{items}}"
+        wx:key="id"
+        class="hotspot {{activeMission.id === item.id ? 'active' : ''}}"
+        data-id="{{item.id}}"
+        bindtap="chooseMission"
+      >
+        <view class="hotspot-pulse"></view>
+        <text>{{item.title}}</text>
+      </button>
+    </view>
+  </view>
+
+  <view wx:if="{{!activated}}" class="restricted-card surface">
+    <text class="restricted-title">功能受限，不可用</text>
+    <text class="restricted-copy">激活后，屋里的事件、料理、音乐和共同记忆会为你开启。</text>
+    <button class="primary-button" bindtap="openActivation">前往激活</button>
+  </view>
+
+  <view wx:elif="{{loading}}" class="mission-card surface empty-state">正在准备今天的小事件...</view>
+
+  <view wx:elif="{{activeMission}}" class="mission-card surface">
+    <view class="mission-meta">
+      <text>{{activeMission.category}}</text>
+      <text>{{items.length}} 个待完成事件</text>
+    </view>
+    <text class="mission-title">{{activeMission.title}}</text>
+    <text class="mission-scene">{{activeMission.scene}}</text>
+    <text class="mission-prompt">{{activeMission.prompt}}</text>
+    <view wx:if="{{activeMission.options.length}}" class="option-grid">
+      <button
+        wx:for="{{activeMission.options}}"
+        wx:key="index"
+        class="option {{item.selected ? 'selected' : ''}}"
+        data-index="{{item.index}}"
+        bindtap="toggleOption"
+      >{{item.label}}</button>
+    </view>
+    <button class="primary-button" bindtap="completeMission">一起完成</button>
+  </view>
+
+  <view wx:else class="mission-card surface empty-state">这个房间今天安静下来了，明天再来看看。</view>
+</view>

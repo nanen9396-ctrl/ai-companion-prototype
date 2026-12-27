@@ -1,0 +1,2 @@
+[functions.companion-chat]
+verify_jwt = false

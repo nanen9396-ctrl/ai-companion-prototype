@@ -1,0 +1,26 @@
+{
+  "name": "乙 · AI 陪伴",
+  "short_name": "乙",
+  "description": "有记忆、能陪你共同生活的 AI 伴侣。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fbf4f2",
+  "theme_color": "#6f4c92",
+  "icons": [
+    {
+      "src": "/assets/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

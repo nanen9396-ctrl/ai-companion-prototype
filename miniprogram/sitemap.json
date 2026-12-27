@@ -1,0 +1,4 @@
+{
+  "desc": "AI companion mini program pages",
+  "rules": [{ "action": "disallow", "page": "*" }]
+}

@@ -1,0 +1,84 @@
+<view class="page me-page">
+  <view wx:if="{{!activated}}" class="purchase-offer surface">
+    <view class="purchase-heading">
+      <view>
+        <text class="purchase-kicker">专属陪伴通行证</text>
+        <text class="purchase-title">购买激活码</text>
+      </view>
+      <view class="purchase-price"><text>¥5</text><text class="purchase-unit">/ 个</text></view>
+    </view>
+    <text class="purchase-summary">一次购买，永久使用</text>
+    <view class="purchase-benefits">
+      <text>✓ 不限次数陪伴对话</text>
+      <text>✓ 记录与记忆时间线</text>
+      <text>✓ 解锁共同生活内容</text>
+    </view>
+    <button class="primary-button purchase-button" open-type="share">联系购买</button>
+    <text class="purchase-note">选择联系人发送购买口令，支付后由服务提供者一对一发码。</text>
+  </view>
+
+  <view class="profile-hero">
+    <image class="avatar" src="{{avatar}}" mode="aspectFill" />
+    <view class="profile-copy">
+      <text class="profile-name">{{activated ? (activation.profile.nickname || '已绑定的你') : '尚未激活'}}</text>
+    <text class="profile-status">{{activated ? '南屿会记得你的称呼与偏好' : '激活后开启完整的共同生活'}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{!activated}}" class="activation-card surface">
+    <text class="section-label">已有激活码</text>
+    <input
+      class="code-input"
+      value="{{code}}"
+      password="true"
+      placeholder="输入激活码"
+      maxlength="80"
+      bindinput="updateCode"
+      bindconfirm="redeem"
+    />
+    <button class="primary-button" bindtap="redeem" loading="{{redeeming}}" disabled="{{!code || redeeming}}">立即激活</button>
+  </view>
+
+  <block wx:else>
+    <view class="settings-card surface">
+      <button class="setting-row" bindtap="openProfile">
+        <view>
+          <text class="setting-title">称呼与对话偏好</text>
+          <text class="setting-note">{{activation.profile.conversation_style || '更温柔'}}</text>
+        </view>
+        <text class="chevron">›</text>
+      </button>
+      <view class="setting-row static-row">
+        <view>
+          <text class="setting-title">当前版本</text>
+          <text class="setting-note">标准版 · {{appVersion}}</text>
+        </view>
+      </view>
+    </view>
+    <button class="logout-button" bindtap="logout">退出当前绑定</button>
+  </block>
+
+  <view class="ai-card surface">
+    <text class="ai-title">关于 AI 陪伴</text>
+    <text class="ai-copy">回复由生成式人工智能服务生成，可能出现错误。你可以随时在网页版“我的 · 数据”中导出或删除账号数据。</text>
+  </view>
+
+  <view wx:if="{{profileVisible}}" class="modal-backdrop">
+    <view class="profile-modal surface">
+      <text class="modal-title">让他更懂你一点</text>
+      <text class="modal-note">只填写有助于对话的信息，不要输入精确住址或证件信息。</text>
+      <text class="field-label">希望他怎么称呼你</text>
+      <input class="field-input" value="{{nickname}}" placeholder="例如：阿宁" maxlength="30" bindinput="updateNickname" />
+      <text class="field-label">所在城市（选填）</text>
+      <input class="field-input" value="{{location}}" placeholder="例如：郑州" maxlength="40" bindinput="updateLocation" />
+      <text class="field-label">说话偏好</text>
+      <picker mode="selector" range="{{styles}}" range-key="label" value="{{styleIndex}}" bindchange="chooseStyle">
+        <view class="field-input picker-value">{{styles[styleIndex].label}}</view>
+      </picker>
+      <view class="modal-actions">
+        <button class="secondary-button" bindtap="closeProfile">稍后填写</button>
+        <button class="primary-button" bindtap="saveProfile">保存偏好</button>
+      </view>
+    </view>
+  </view>
+</view>

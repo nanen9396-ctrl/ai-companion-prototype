@@ -324,17 +324,29 @@ export const missionLocations = {
   "winter-garden": { room: "balcony", objectId: "rose-planter", label: "白蔷薇", x: 89, y: 68 },
 };
 
-export const livingShopItems = [
-  { id: "moon-coat", category: "外观", sceneRoom: "bedroom", name: "月白长外套", price: "¥12", detail: "收进卧室衣橱，之后可以随时换上这套月白外观。", reaction: "他低头理好衣袖，说这身是为你留的。", memory: "你为他选了一件月白长外套。" },
-  { id: "silver-hairpin", category: "外观", sceneRoom: "bedroom", name: "银羽发饰", price: "¥6", detail: "收进卧室衣橱，在穿衣镜前随时为他戴上。", reaction: "他抬手碰了碰发饰，别开脸说还算合适。", memory: "你替他别上了一枚银羽发饰。" },
-  { id: "evening-suit", category: "外观", sceneRoom: "bedroom", name: "暮色礼服", price: "¥18", detail: "收进卧室衣橱，为晚间展览与特别约会准备。", reaction: "他在镜前停了一瞬，回头问你是不是喜欢。", memory: "他穿上了你挑的暮色礼服。" },
-  { id: "white-roses", category: "礼物", sceneRoom: "balcony", name: "一束白玫瑰", price: "¥6", detail: "把花束放到阳台花架，触发一封简短回信。", reaction: "他把花放到窗边，替你写了一封只有三行的信。", memory: "你送给他一束白玫瑰。" },
-  { id: "music-box", category: "礼物", sceneRoom: "living", name: "口袋音乐盒", price: "¥12", detail: "把音乐盒放到客厅茶几，触发专属旋律片段。", reaction: "他转动发条，让旋律在夜里慢慢响完。", memory: "你送给他一只口袋音乐盒。" },
-  { id: "ink-pen", category: "礼物", sceneRoom: "wardrobe", name: "星墨钢笔", price: "¥8", detail: "把钢笔放到设计桌，触发一首即兴短诗。", reaction: "他用新钢笔写下一句诗，却不肯让你立刻看完。", memory: "你送给他一支星墨钢笔。" },
-  { id: "window-lamp", category: "布置", sceneRoom: "living", name: "窗边琥珀灯", price: "¥8", detail: "让客厅窗边多一盏可在晚间点亮的灯。", reaction: "他把灯调得很暗，说这样你回来时不会刺眼。", memory: "我们在窗边添了一盏琥珀灯。" },
-  { id: "blue-wallpaper", category: "布置", sceneRoom: "wardrobe", name: "深海壁纸", price: "¥12", detail: "为衣帽间换上一面深蓝色的静谧墙面。", reaction: "他站在新墙面前，说这颜色像一段不被打扰的海。", memory: "我们给小屋换上了深海壁纸。" },
-  { id: "reading-chair", category: "布置", sceneRoom: "living", name: "共读单椅", price: "¥18", detail: "在客厅窗边布置一处共读角落。", reaction: "他把书摊在扶手上，示意你坐近一点。", memory: "靠窗的位置多了一把我们一起选的单椅。" },
-];
+export function toggleOwnedShopItem(game, item) {
+  if (!game?.giftedIds?.includes(item?.id)) return game;
+  const stateKey = { 外观: "outfitId", 礼物: "giftId", 布置: "decorId" }[item.category];
+  if (!stateKey) return game;
+  const nextId = game[stateKey] === item.id
+    ? item.category === "外观" ? "home" : ""
+    : item.id;
+  return { ...game, [stateKey]: nextId };
+}
+
+export function reconcileOwnedShopItems(game, ownedIds) {
+  const catalogIds = new Set(livingShopItems.map((item) => item.id));
+  const giftedIds = [...new Set(Array.isArray(ownedIds) ? ownedIds : [])]
+    .filter((id) => catalogIds.has(id));
+  const owns = (id) => Boolean(id) && giftedIds.includes(id);
+  return {
+    ...game,
+    giftedIds,
+    outfitId: game?.outfitId === "home" || owns(game?.outfitId) ? game.outfitId : "home",
+    giftId: owns(game?.giftId) ? game.giftId : "",
+    decorId: owns(game?.decorId) ? game.decorId : "",
+  };
+}
 
 export const premiumBenefits = [
   "每日一则专属共同生活委托",
@@ -347,15 +359,22 @@ export const sharedFlower = {
   room: "balcony",
   name: "月白蔷薇",
   label: "我们的花",
-  x: 84,
-  y: 48,
+  x: 68,
+  y: 42,
 };
 
 export const defaultPlantState = {
+  name: "月白蔷薇",
   hydration: 52,
   nutrition: 46,
   carePoints: 0,
   log: [],
+};
+
+export const plantCareLimits = {
+  water: 2,
+  fertilize: 1,
+  prune: 1,
 };
 
 export const miniGameConfigs = {
@@ -547,26 +566,66 @@ export function getPlantStage(plant = defaultPlantState) {
   return { id: "sprout", label: "初生嫩芽", progress: Math.round((points / 32) * 100) };
 }
 
-export function applyPlantCare(plant = defaultPlantState, action, now = new Date().toISOString()) {
+function localDateKey(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
+export function getPlantCareUsage(plant = defaultPlantState, now = new Date()) {
+  const today = localDateKey(now);
+  const usage = { water: 0, fertilize: 0, prune: 0 };
+  for (const item of Array.isArray(plant.log) ? plant.log : []) {
+    if (localDateKey(item.at) === today && Object.hasOwn(usage, item.action)) usage[item.action] += 1;
+  }
+  return usage;
+}
+
+export function getPlantCareAvailability(plant = defaultPlantState, action, now = new Date()) {
+  const limit = plantCareLimits[action];
+  if (!limit) return { allowed: false, used: 0, limit: 0 };
+  const used = getPlantCareUsage(plant, now)[action];
+  return { allowed: used < limit, used, limit };
+}
+
+export function applyPlantCare(plant = defaultPlantState, action, now = new Date()) {
   const actions = {
     water: { hydration: 24, nutrition: 0, points: 2, label: "浇水" },
     fertilize: { hydration: 0, nutrition: 22, points: 3, label: "施肥" },
     prune: { hydration: -3, nutrition: -2, points: 2, label: "修剪" },
-    talk: { hydration: 0, nutrition: 0, points: 1, label: "陪它说话" },
   };
   const care = actions[action];
-  if (!care) return { ...defaultPlantState, ...plant };
+  if (!care || !getPlantCareAvailability(plant, action, now).allowed) return plant;
+  const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
   const next = {
     ...defaultPlantState,
     ...plant,
     hydration: Math.max(0, Math.min(100, (Number(plant.hydration) || 0) + care.hydration)),
     nutrition: Math.max(0, Math.min(100, (Number(plant.nutrition) || 0) + care.nutrition)),
     carePoints: Math.min(40, (Number(plant.carePoints) || 0) + care.points),
-    lastActionAt: now,
-    [`last${action[0].toUpperCase()}${action.slice(1)}At`]: now,
+    lastActionAt: at,
+    [`last${action[0].toUpperCase()}${action.slice(1)}At`]: at,
   };
-  next.log = [{ action, label: care.label, at: now }, ...(Array.isArray(plant.log) ? plant.log : [])].slice(0, 8);
+  next.log = [{ action, label: care.label, at }, ...(Array.isArray(plant.log) ? plant.log : [])].slice(0, 16);
   return next;
+}
+
+export function renamePlant(plant = defaultPlantState, name) {
+  const nextName = String(name || "").trim().slice(0, 12);
+  return nextName ? { ...defaultPlantState, ...plant, name: nextName } : plant;
+}
+
+export function appendLivingAction(livingGame = {}, action = {}) {
+  if (!action.type || !action.detail) return livingGame;
+  const nextAction = {
+    type: String(action.type).slice(0, 32),
+    detail: String(action.detail).slice(0, 240),
+    at: action.at || new Date().toISOString(),
+  };
+  return {
+    ...livingGame,
+    actions: [nextAction, ...(Array.isArray(livingGame.actions) ? livingGame.actions : [])].slice(0, 30),
+  };
 }
 
 export function createMemoryDeck(items, random = Math.random) {
@@ -642,3 +701,6 @@ export function applyMissionMove(mission, selection, optionIndex) {
     selection: nextSelection,
   };
 }
+import { livingShopItems } from "../shared/shopCatalog.js";
+
+export { livingShopItems };

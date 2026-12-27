@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import test from "node:test";
+
+Object.assign(process.env, {
+  SUPABASE_URL: "https://db.invalid",
+  SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test_only",
+  SESSION_SECRET: "local-chat-reliability-test-only-secret",
+  DEEPSEEK_API_KEY: "test-only",
+  QWEATHER_API_HOST: "weather.invalid",
+  QWEATHER_API_KEY: "test-only",
+});
+const { default: handler } = await import("../api/chat.js");
+const { createSessionToken } = await import("../server/auth.js");
+
+const completion = (content) => Response.json({ choices: [{ message: { content } }] });
+const message = (content) => ({ messages: [{ role: "user", content }] });
+
+function offline(t, model, { productGate, weather, exhausted = false } = {}) {
+  const scopes = [];
+  const products = [];
+  const attempts = [];
+  const deviceWrites = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === "api.deepseek.com") {
+      attempts.push(options);
+      return model(options, attempts.length);
+    }
+    if (hostname === "weather.invalid") return weather(options);
+    assert.equal(hostname, "db.invalid");
+    if (pathname.endsWith("/devices")) {
+      if (options.method === "PATCH") deviceWrites.push(JSON.parse(options.body).status);
+      return Response.json([{ id: "lamp", device_name: "客厅灯", status: "off" }]);
+    }
+    if (pathname.endsWith("/consume_api_usage")) {
+      const { p_scope, p_limit } = JSON.parse(options.body);
+      scopes.push(p_scope);
+      if (exhausted && p_scope === "anonymous_chat_total") return Response.json([{ allowed: false }]);
+      return Response.json([{ allowed: true, remaining: p_limit - 1 }]);
+    }
+    if (pathname.endsWith("/product_events")) {
+      products.push(JSON.parse(options.body).event_name);
+      await productGate;
+    }
+    return Response.json(pathname.endsWith("/users") ? [{ id: "test" }] : []);
+  });
+  return { scopes, products, attempts, deviceWrites };
+}
+
+async function chat(body = message("你好"), signedIn = false) {
+  const headers = signedIn ? { "x-session-token": createSessionToken({ id: "test" }) } : {};
+  const result = { headers: {} };
+  await handler({ method: "POST", headers, body }, {
+    status(code) { result.status = code; return this; },
+    json(value) { result.body = value; },
+    setHeader(name, value) { result.headers[name] = value; },
+  });
+  return result;
+}
+
+test("invalid requests never consume a trial turn", async (t) => {
+  const { scopes, attempts } = offline(t, () => completion("unexpected"));
+  for (const body of ["{", "null", {}, { messages: [null] }, message("  ")]) {
+    assert.equal((await chat(body)).status, 400);
+  }
+  assert.deepEqual(scopes, []);
+  assert.equal(attempts.length, 0);
+});
+
+test("missing model configuration does not consume usage", async (t) => {
+  const { scopes } = offline(t);
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => { process.env.DEEPSEEK_API_KEY = "test-only"; });
+  assert.equal((await chat()).status, 500);
+  assert.deepEqual(scopes, []);
+});
+
+test("failed signed-in chats do not record first_chat_complete", async (t) => {
+  const { products, attempts } = offline(t, () => new Response(null, { status: 401 }));
+  assert.notEqual((await chat(undefined, true)).status, 200);
+  assert.equal(attempts.length, 1);
+  assert.ok(!products.includes("first_chat_complete"));
+});
+
+test("slow product analytics cannot hold up a completed reply", async (t) => {
+  const { promise: productGate, resolve } = Promise.withResolvers();
+  const { products } = offline(t, () => completion("你好"), { productGate });
+  const pending = chat(undefined, true);
+  try {
+    const result = await Promise.race([pending, setImmediate("blocked")]);
+    assert.notEqual(result, "blocked");
+    assert.equal(result.body.reply, "你好");
+    assert.deepEqual(products.sort(), ["first_chat_complete", "return_day"]);
+  } finally {
+    resolve();
+    await pending;
+  }
+});
+
+test("one transient gateway failure retries within the same deadline and usage charge", async (t) => {
+  const { scopes, attempts } = offline(t, (_, n) =>
+    n === 1 ? new Response(null, { status: 503 }) : completion("恢复了"));
+  const result = await chat();
+  assert.equal(result.status, 200);
+  assert.equal(result.body.reply, "恢复了");
+  assert.equal(result.body.anonymousRemaining, 9);
+  assert.deepEqual(scopes, ["chat_minute", "anonymous_chat_total"]);
+  assert.equal(attempts.length, 2);
+  assert.ok(attempts[0].signal instanceof AbortSignal);
+  assert.equal(attempts[1].signal, attempts[0].signal);
+});
+
+test("network failure stops after one retry and reports the charged balance", async (t) => {
+  const { scopes, attempts } = offline(t, () => { throw new TypeError("internal network details"); });
+  const result = await chat();
+  assert.equal(result.status, 502);
+  assert.equal(attempts.length, 2);
+  assert.equal(result.body.anonymousRemaining, 9);
+  assert.deepEqual(scopes, ["chat_minute", "anonymous_chat_total"]);
+  assert.doesNotMatch(result.body.error, /internal/);
+});
+
+test("provider throttling passes through Retry-After without retrying or exposing diagnostics", async (t) => {
+  const { attempts } = offline(t, () => Response.json({ error: { message: "internal details" } },
+    { status: 429, headers: { "Retry-After": "12" } }));
+  const result = await chat();
+  assert.equal(result.status, 429);
+  assert.equal(result.headers["Retry-After"], "12");
+  assert.equal(attempts.length, 1);
+  assert.doesNotMatch(result.body.error, /internal/);
+});
+
+test("deadline during response body read is a timeout, not a successful fallback", async (t) => {
+  const controller = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const { attempts } = offline(t, ({ signal }) => ({
+    ok: true, status: 200,
+    async json() {
+      controller.abort(new DOMException("deadline", "TimeoutError"));
+      signal?.throwIfAborted();
+      return {};
+    },
+  }));
+  const result = await chat();
+  assert.equal(result.status, 504);
+  assert.equal(attempts.length, 1);
+  assert.equal(result.body.anonymousRemaining, 9);
+});
+
+test("invalid JSON and empty completions are not successful replies", async (t) => {
+  const responses = [new Response("{"), completion("   "), completion({})];
+  const { attempts } = offline(t, () => responses.shift());
+  for (let i = 0; i < 3; i++) {
+    const result = await chat();
+    assert.equal(result.status, 502);
+    assert.equal(result.body.reply, undefined);
+  }
+  assert.equal(attempts.length, 3);
+});
+
+test("a failed tool summary preserves the actual device result without repeating the action", async (t) => {
+  const { attempts, deviceWrites, scopes } = offline(t, (_, n) => {
+    if (n === 1) return Response.json({ choices: [{ message: { tool_calls: [{
+      function: { name: "control_device", arguments: '{"device_name":"客厅灯","action":"turn_on"}' },
+    }] } }] });
+    return new Response(null, { status: 502 });
+  });
+  const result = await chat(message("屋里太暗了"), true);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.reply, "客厅灯已打开。");
+  assert.equal(result.body.devices[0].status, "on");
+  assert.deepEqual(scopes, ["chat_minute"]);
+  assert.deepEqual(deviceWrites, ["on"]);
+  assert.equal(attempts.length, 3);
+  assert.ok(attempts.every(({ signal }) => signal === attempts[0].signal));
+});
+
+test("anonymous tool denial never sends a fabricated device update", async (t) => {
+  const { deviceWrites } = offline(t, () => completion("无法操作。"));
+  const result = await chat({ ...message("打开客厅灯"), devices: [{ device_name: "客厅灯", status: "off" }] });
+  assert.equal(result.body.devices, undefined);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("weather lookup and observation share a timeout and skip summarization on abort", async (t) => {
+  const controller = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const signals = [];
+  const { attempts } = offline(t, () => completion("unexpected"), {
+    weather({ signal }) {
+      signals.push(signal);
+      if (signals.length === 1) return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
+      controller.abort(new DOMException("deadline", "TimeoutError"));
+      signal?.throwIfAborted();
+      return Response.json({ code: "200", now: {} });
+    },
+  });
+  const result = await chat(message("上海天气"));
+  assert.equal(signals.length, 2);
+  assert.equal(signals[0], signals[1]);
+  assert.equal(attempts.length, 0);
+  assert.match(result.body.reply, /超时/);
+});
+
+test("an exhausted trial still blocks the initial request", async (t) => {
+  const { attempts } = offline(t, () => completion("unexpected"), { exhausted: true });
+  const result = await chat();
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, "ANONYMOUS_LIMIT_REACHED");
+  assert.equal(attempts.length, 0);
+});
+
+test("a malformed tool batch cannot partially execute a valid device command", async (t) => {
+  const { deviceWrites } = offline(t, () => Response.json({ choices: [{ message: { tool_calls: [
+    { function: { name: "control_device", arguments: '{"device_name":"客厅灯","action":"turn_on"}' } },
+    null,
+  ] } }] }));
+  const result = await chat(message("屋里太暗了"), true);
+  assert.deepEqual(deviceWrites, []);
+  assert.equal(result.status, 502);
+});

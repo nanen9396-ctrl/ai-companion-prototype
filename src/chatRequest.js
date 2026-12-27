@@ -1,0 +1,87 @@
+async function readEvents(response, signal, onProgress) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
+  let reply = "";
+  const cancel = () => reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel);
+  try {
+    while (!signal.aborted) {
+      const chunk = await reader.read();
+      if (chunk.done || signal.aborted) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      if (buffer.length > 65536) throw new SyntaxError();
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop();
+      for (const frame of frames) {
+        const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
+          .map(line => line.slice(5).trimStart()).join("\n");
+        if (!data) continue;
+        const event = JSON.parse(data);
+        if (event.done === true) return { ...event, reply: event.reply ?? reply };
+        if (typeof event.delta !== "string" || reply.length + event.delta.length > 16000) {
+          throw new SyntaxError();
+        }
+        reply += event.delta;
+        onProgress?.(reply);
+      }
+    }
+    throw new Error("Incomplete stream");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+  }
+}
+
+export async function requestChat(payload, { headers = {}, timeoutMs = 30000, signal, onProgress } = {}) {
+  const controller = new AbortController();
+  const requestSignal = controller.signal;
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  let data;
+  try {
+    response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(onProgress && { Accept: "text/event-stream" }), ...headers },
+      body: JSON.stringify(payload),
+      signal: requestSignal,
+    });
+    data = response.ok && response.headers.get("content-type")?.startsWith("text/event-stream")
+      ? await readEvents(response, requestSignal, onProgress)
+      : await response.json();
+    if (requestSignal.aborted) throw new Error("Aborted");
+  } catch (error) {
+    if (signal?.aborted) throw new Error("已停止接收，暂时无法确认结果。");
+    if (controller.signal.aborted) {
+      throw new Error("等待回复超时，暂时无法确认结果。");
+    }
+    if (response && !response.ok) {
+      // A gateway may respond with HTML or an empty body. Keep its HTTP status.
+      data = null;
+    } else if (error instanceof SyntaxError) {
+      throw new Error("回复格式异常，请稍后再试。");
+    } else {
+      throw new Error("网络连接中断，暂时无法确认结果。");
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+
+  if (!response.ok) {
+    const error = new Error(`对话服务暂时不可用（HTTP ${response.status}），请稍后再试。`);
+    error.status = response.status;
+    error.code = data?.code;
+    if (["ANONYMOUS_LIMIT_REACHED", "RATE_LIMITED"].includes(error.code) && typeof data.error === "string") {
+      error.message = data.error;
+    }
+    throw error;
+  }
+  if (typeof data?.reply !== "string" || !data.reply.trim()) {
+    throw new Error("没有收到有效回复，请稍后再试。");
+  }
+  return data;
+}
