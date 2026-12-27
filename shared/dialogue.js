@@ -15,7 +15,19 @@ function medicationReply(text) {
   const intake = /(?:吞|服|误食|吃)[^\n，。！？,]{0,32}(?:药|毒)/;
   const petIntake = /^(?:我家|我的|家里|我家的|今天|昨天|刚才|刚刚|刚|后来|但是?|可是|没想到|我没想到|我没注意|我看见|我看到|我发现){0,4}小?(?:猫|狗|宠物|小犬|它)(?:今天|昨天|刚刚|咪|狗|刚|才|不小心|已经|偷偷|又|误|也){0,6}(从(?:药盒|药瓶)里?)?(?:从盒子里?)?(?:吞|服|食|吃)/;
   const hazardousObject = /药(?!盒|瓶|袋)|毒|杀虫剂|灭鼠剂|清洁剂|消毒液|除草剂|布洛芬|阿司匹林|头孢|对乙酰氨基酚|阿莫西林|安眠药/;
-  const attributedHazard = /^(?:下|了)?(?:我|他|她)[^,]{1,22}(?:时|后)(?:我|他|她)?(?:拿出(?:来)?|买|放|留下|找到)的(?:老鼠药|毒饵|毒药|药片|布洛芬)/;
+  const attributedHazard = /^(?:下|了)?(?:我|他|她)(?![^,]{0,16}的(?:狗粮|猫粮|饭|面包|食物|零食)后)[^,]{1,22}(?:时|后)(?:我|他|她)?(?:拿出(?:来)?|买|放|留下|找到|发现)的(?:老鼠药|毒饵|毒药|药片|布洛芬)(?!(?:还|仍)?(?:没|未|没有)(?:开封|打开))/;
+  function contaminatedFoodReport(action) {
+    const discovery = /(?:发现|才看到)了?(.+)/.exec(action);
+    if (!discovery) return false;
+    // Limit the evidence to the discovery, excluding subsequent cleanup.
+    const [detail] = discovery[1].split(/然后|接着|随后|后来|之后|我(?:又|才|就)?(?:用|喷|清洁)/);
+    const contents = /^(?:刚才|它吃的|猫吃的|狗吃的|那份|那碗|袋子里|袋里|原来){0,3}(?:狗粮|猫粮|饭|面包|食物)?(?:里面|里|上面|上|表面)(?:有|混有|掺了|混了|混着|沾了|沾着|撒了)(.+)/.exec(detail);
+    if (contents) return hazardousObject.test(contents[1]);
+    const soaked = /^(?:狗粮|猫粮|饭|面包|食物)被(.+?)(?:浸|泡|污染)/.exec(detail);
+    if (soaked) return hazardousObject.test(soaked[1]);
+    const mixed = /^(.+?)(?:混进|混入|混在|撒在|沾在)了?(?:狗粮|猫粮|饭|面包|食物|里面)/.exec(detail);
+    return Boolean(mixed && !/(?:没|没有|未)$/.test(mixed[1]) && hazardousObject.test(mixed[1]));
+  }
   const medicationFollowup = /(?<=药)(?=(?:(?:我)?(?:会不会|会)中毒|(?:我)?(?:还)?(?:要不要|要|需要|用不用)(?:带|再?吃|再?服)|(?:孩子|小孩|女儿|儿子)(?:有没有|是不是|是否|要不要|吃|吞|服)|(?:明天|下次)(?:能|可以|要不要|该不该)))/;
   const newIntake = /(?:我|孩子|小孩|女儿|儿子)(?:已经|刚才|刚刚|刚|后来|也|又){0,3}(?:吃|吞|服)(?:下了?|了|用了)(?:整[盒瓶板包]|一[瓶把]|很多|大量|太多)(?:的)?(?:药|药片|布洛芬)/;
   const reported = /^(?:但|好像|可能|我|确实|真的|已经|刚才|刚|不小心|吃|服用|用药|了|\s){0,10}(?:过量|太多|多了)/;
@@ -79,10 +91,14 @@ function medicationReply(text) {
     }
     function separateActions(part) {
       const value = part.trim();
-      const earlierQuestion = /^(?:(?:请问)?(?:我)?(?:明天|下次)(?:能|可以|应该|要不要|该不该)|(?:我)?(?:怕|担心|害怕)(?:中毒|副作用|后遗症)(?:因为)?|(?:我)?(?:如何|怎么)(?:预防|防止|避免)(?:中毒|副作用|后遗症)?)/.exec(value);
+      const earlierQuestion = /^(?:(?:请问)?(?:我)?(?:明天|下次)(?:能|可以|应该|要不要|该不该)|(?:我)?(?:怕|担心|害怕)(?:中毒|副作用|后遗症)(?:因为)?|(?:我)?(?:如何|怎么)(?:预防|防止|避免)(?:中毒|副作用|后遗症)?|我想(?:预防|防止|避免)(?:中毒|副作用|后遗症))/.exec(value);
       const actual = earlierQuestion && newIntake.exec(value.slice(earlierQuestion[0].length));
       if (actual) {
-        const start = earlierQuestion[0].length + actual.index;
+        const prefix = value.slice(0, earlierQuestion[0].length + actual.index);
+        const condition = prefix.search(/如果|假设|假如|万一|要是|比如|例如|网上/);
+        if (condition >= 0) return [value.slice(0, condition), value.slice(condition)];
+        const doubt = prefix.search(/不确定|不知道|记不清|可能|好像|是不是|是否/);
+        const start = doubt < 0 ? prefix.length : doubt;
         return [value.slice(0, start), ...separateActions(value.slice(start))];
       }
       // Temporal phrases belong to the question, even when they precede the patient.
@@ -92,11 +108,14 @@ function medicationReply(text) {
       const attributed = petAction && attributedHazard.exec(value.slice(petAction[0].length));
       if (attributed) {
         const end = petAction[0].length + attributed[0].length;
-        const next = newIntake.exec(value.slice(end));
-        return next?.index === 0 ? [value.slice(0, end), ...separateActions(value.slice(end))] : [value];
+        const next = value.slice(end).replace(/^(?:然后|之后|同时|后|而)/, "");
+        return /^(?:我|孩子|小孩|女儿|儿子|他|她)(?:已经|刚才|刚刚|刚|后来|也|又|误|可能){0,3}(?:吃|吞|服|误食)/.test(next)
+          ? [value.slice(0, end), ...separateActions(next)] : [value];
       }
       const followup = medicationFollowup.exec(value);
-      if (followup) return [value.slice(0, followup.index), ...separateActions(value.slice(followup.index))];
+      if (followup && !doseDoubt.test(value.slice(followup.index))) {
+        return [...separateActions(value.slice(0, followup.index)), ...separateActions(value.slice(followup.index))];
+      }
       // Independent actions need separate patient and meal context even without punctuation.
       return value.split(/(?:而|同时|后|时)(?<!当时)(?=(?:我|孩子|小孩|猫|狗|它)(?:又|也|还)?(?:吃|吞|服|没|未))|(?<!阻止了)(?<!防止了)(?<!没让)(?<=[药饭了]|面包|饼干|水果|零食|狗粮|猫粮)(?!(?:孩子|小孩|女儿|儿子|猫|狗|宠物|他|她)吃剩(?:下的|的))(?=(?:我|孩子|小孩|女儿|儿子|猫|狗|它|她|他)(?:并未|没(?:有)?|未)?(?:再|多)?(?:吃|吞|服)|并(?:未|没有|没)(?:再|多)?(?:吃|吞|服))|(?<=药)(?=(?:刚才没(?:找到|拿到)药盒|并(?:未|没有|没)(?:找到|拿到)(?:说明书|药盒|包装)))/);
     }
@@ -224,13 +243,14 @@ function medicationReply(text) {
         // Separate later actions from the swallowed object, keeping attributive phrases.
         const objectAndLater = petReport.slice(petAction[0].length);
         const protectedLength = attributedHazard.exec(objectAndLater)?.[0].length || 0;
-        const later = /(?:之后|以后|后来|后|然后|接着)(?=(?:我|他|她)(?:刚|又|去|才|也){0,3}(?:买|拿|找|发现|收起|喷|用|清洁)|(?:它|狗|猫)?(?:没(?:有)?|未)(?:碰|舔|吞|吃)|(?:它|狗|猫)?(?:闻到|闻了))|(?=(?:我|他|她)(?:随后|接着|后来)(?:喷|用|清洁))|(?=(?:它|狗|猫)?(?:能不能|可以|能|是否|要不要|该不该)(?:再|给它)?(?:吃|服|用|喂))/.exec(objectAndLater.slice(protectedLength));
+        const later = /(?:之后|以后|后来|后|然后|接着)(?=(?:才)?(?:发现|找到)|(?:我|他|她)(?:刚|又|去|才|也){0,3}(?:买|拿|找|发现|收起|喷|用|清洁)|(?:它|狗|猫)?(?:没(?:有)?|未)(?:碰|舔|吞|吃)|(?:它|狗|猫)?(?:闻到|闻了))|(?=(?:我|他|她)(?:随后|接着|后来)(?:喷|用|清洁))|(?=(?:它|狗|猫)?(?:能不能|可以|能|是否|要不要|该不该)(?:再|给它)?(?:吃|服|用|喂))/.exec(objectAndLater.slice(protectedLength));
         const objectEnd = later ? protectedLength + later.index : objectAndLater.length;
         const petObject = objectAndLater.slice(0, objectEnd);
         const laterAction = objectAndLater.slice(objectEnd);
-        const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的|剩(?:下)?的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
-        const contamination = /(?:发现|才看到)(?:刚才|它吃的|猫吃的|狗吃的|那份|那碗|袋子里|袋里|原来){0,3}(?:狗粮|猫粮|饭|面包|食物)?(?:里面|里)(?:有|混有|掺了|混了)([^,]+)/.exec(laterAction);
-        const contaminatedFood = food && contamination && hazardousObject.test(contamination[1]);
+        const food = /^(?:下|了|掉){0,3}(?:很多|大量|太多|一整碗)?(?:的|剩(?:下)?的|我(?:给|买|准备)的)?(?:狗粮|猫粮|晚?饭|面包|零食|食物)/.test(petObject);
+        const next = parts[index + 1] || "";
+        const discovery = laterAction || (/^(?:我)?(?:才|后来|随后)?(?:发现|看到)/.test(next) ? next : "");
+        const contaminatedFood = food && contaminatedFoodReport(discovery);
         const containerContents = /^(?:下|了|掉){0,3}(?:药盒|药瓶)里(?:面的?|的)(?:东西|内容物|粉末|液体|药片)/.test(petObject) ||
           (petAction[1] && /^(?:下|了|掉){0,3}(?:[一两二三四五六七八九十几\d]+[片粒颗]|(?:里面?的)?东西)(?:了)?$/.test(petObject));
         if (!hazardousObject.test(petObject) && !contaminatedFood && !containerContents &&
@@ -261,8 +281,8 @@ function medicationReply(text) {
       const useReported = namedPrescription || intake.test(clause) || namedDose?.[2] || namedEstimate?.[2];
       const hasIntake = repeatsMedication || ((referent !== "pet" || isHuman) && useReported);
       const changesReferent = !hasIntake && object && !namedDose && !amountOnly.test(object);
-      if (/(?:吞|吃|误食)(?:下|了)?毒(?:药|物|饵)/.test(clause)
-          && !/(?:有没|可能|好像|不确定|是否|是不是|毒(?:药|物|饵)了?吗)/.test(clause)) {
+      if (/(?:吞|吃|误食)(?:下了?|了)?(?:毒药|毒物|毒饵|老鼠药|灭鼠剂)/.test(clause)
+          && !/(?:有没|可能|好像|不确定|不知道|记不清|是否|是不是|(?:毒药|毒物|毒饵|老鼠药|灭鼠剂)了?吗)/.test(clause)) {
         overdose = true;
         continue;
       }

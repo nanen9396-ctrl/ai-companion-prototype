@@ -730,3 +730,42 @@ test("pet ingestion keeps its container, food contamination and time phrases att
   ]) assert.equal(immediateReply(text), null, text);
   assert.match(immediateReply("狗吃了我吃饭时拿出来的老鼠药我吞了一瓶药"), /^请现在联系当地急救[\s\S]*请马上联系急诊兽医/);
 });
+
+test("pet food discovery distinguishes contamination from a separate household action", () => {
+  for (const text of [
+    "狗吃了狗粮后我发现狗粮上有老鼠药",
+    "狗吃了狗粮，我发现上面有老鼠药",
+    "猫吃了猫粮后我发现里面混着老鼠药",
+    "狗吃了狗粮后我发现老鼠药混进了狗粮",
+    "狗吃了狗粮后我发现狗粮被清洁剂浸泡过",
+    "狗吃了我回家后我发现的老鼠药",
+  ]) assert.match(immediateReply(text), /^请马上联系急诊兽医/, text);
+  for (const text of [
+    "狗吃了我给的狗粮后我找到的老鼠药还没开封",
+    "狗吃了我给的狗粮后发现的老鼠药还没开封",
+    "狗吃了我买的面包后我发现的老鼠药没有打开",
+    "狗吃了狗粮后我发现里面有面包然后我用消毒液清洁地板",
+    "狗吃了狗粮后我发现上面没有老鼠药",
+    "狗吃了狗粮后我发现药瓶上有老鼠药",
+  ]) assert.equal(immediateReply(text), null, text);
+});
+
+test("retain conditional and uncertain scope across a lead-in question", () => {
+  for (const text of [
+    "明天要不要去医院如果我吞了一瓶药怎么办",
+    "明天能吃药吗假如孩子吞了整瓶药怎么办",
+    "怎么预防中毒如果我吞了一瓶药怎么办",
+  ]) assert.equal(immediateReply(text), null, text);
+  assert.match(immediateReply("明天能吃药吗不确定我吞了一瓶药"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("我吞了一瓶药会中毒吗我记不清是不是只吃了一片"), /^我无法从这些信息判断/);
+  assert.match(immediateReply("我想防止中毒我已经吞了整瓶药"), /^请现在联系当地急救/);
+});
+
+test("report both human and pet danger even with a relative clause or follow-up", () => {
+  for (const text of [
+    "狗吃了我吃饭时拿出来的老鼠药我吞了毒药",
+    "狗吃了药我吞了一瓶药会中毒吗？",
+    "狗吃了药我吞了老鼠药",
+    "我吞了毒药狗吃了老鼠药",
+  ]) assert.match(immediateReply(text), /^请现在联系当地急救[\s\S]*请马上联系急诊兽医/, text);
+});
