@@ -1,0 +1,57 @@
+<view class="page record-page">
+  <view class="record-header">
+    <text class="page-title">记录</text>
+    <text class="page-subtitle">把今天交给时间，也把重要的片刻留给彼此。</text>
+  </view>
+
+  <view wx:if="{{!activated}}" class="restricted surface">
+    <text class="restricted-title">功能受限，不可用</text>
+    <text class="restricted-copy">激活后可同步今日安排、到点提醒和记忆时间线。</text>
+    <button class="primary-button" bindtap="openActivation">前往激活</button>
+  </view>
+
+  <block wx:else>
+    <view class="segment-control">
+      <button class="segment {{activeView === 'schedule' ? 'active' : ''}}" data-view="schedule" bindtap="switchView">今日安排</button>
+      <button class="segment {{activeView === 'memory' ? 'active' : ''}}" data-view="memory" bindtap="switchView">记忆时间线</button>
+    </view>
+
+    <block wx:if="{{activeView === 'schedule'}}">
+      <view class="task-editor surface">
+        <input class="task-input" value="{{title}}" placeholder="添加一个安排" maxlength="80" bindinput="updateTitle" />
+        <view class="time-row">
+          <picker mode="date" value="{{date}}" start="{{date}}" bindchange="chooseDate">
+            <view class="time-picker">{{date}}</view>
+          </picker>
+          <picker mode="time" value="{{time}}" bindchange="chooseTime">
+            <view class="time-picker emphasis">{{time}}</view>
+          </picker>
+          <button class="add-button" bindtap="addTask">添加</button>
+        </view>
+      </view>
+
+      <view class="task-list surface">
+        <view wx:if="{{!tasks.length}}" class="empty-state">今天还没有安排。留一点空白，也很好。</view>
+        <view wx:for="{{tasks}}" wx:key="id" class="task-row">
+          <view class="task-time">
+            <text>{{item.time}}</text>
+            <text class="task-date">{{item.date}}</text>
+          </view>
+          <text class="task-title">{{item.title}}</text>
+          <button class="delete-button" data-id="{{item.id}}" bindtap="removeTask">删除</button>
+        </view>
+      </view>
+    </block>
+
+    <view wx:else class="memory-list surface">
+      <view wx:if="{{!memories.length}}" class="empty-state">共同完成的小事，会慢慢留在这里。</view>
+      <view wx:for="{{memories}}" wx:key="id" class="memory-row">
+        <view class="memory-dot"></view>
+        <view class="memory-copy">
+          <text>{{item.text}}</text>
+          <text class="memory-time">{{item.time}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>

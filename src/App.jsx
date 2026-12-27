@@ -1,4 +1,11 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
+import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
+import { requestChat } from "./chatRequest.js";
+import { companionFor } from "../shared/companions.js";
+import { chatMessages } from "../shared/conversation.js";
+import { feedbackChoices, rateReply } from "../shared/feedback.js";
+import { memoryRequest } from "../shared/memory.js";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Briefcase,
@@ -7,12 +14,14 @@ import {
   ChevronRight,
   Circle,
   Compass,
+  CreditCard,
   Eye,
   EyeOff,
   Heart,
   Home,
   Lamp,
   Lock,
+  LogOut,
   Moon,
   Phone,
   Plus,
@@ -20,46 +29,61 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smile,
+  Smartphone,
   Sun,
   Trash2,
   User,
   Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { LivingGamePanel } from "./LivingGamePanel.jsx";
+import { fetchRoomContent, recordContentCompletion } from "./api/contentClient.js";
 import {
+  acknowledgeTaskReminder,
+  cancelTaskReminder,
+  fetchDueReminders,
+  snoozeTaskReminder,
+  upsertTaskReminder,
+} from "./api/reminderClient.js";
+import { mergeCatalogMissions } from "./contentCatalog.js";
+import { chatErrorMessage } from "./chatErrors.js";
+import { getHomeTimePhase, inferHomeWeather, resolveHomeCharacter } from "./homeScene.js";
+import { buildCloudState, shouldShowUsageReminder } from "./launchFoundation.js";
+import {
+  backgroundMusicStorageKey,
+  backgroundMusicVolume,
+  getLivingAudioTrack,
+  getRandomPlaylistIndex,
+  livingAudioTracks,
+} from "./livingAudio.js";
+import { productConfig } from "./productConfig.js";
+import { getPwaInstallState, requestPwaInstall, subscribePwaInstall } from "./pwa.js";
+import {
+  appendLivingAction,
   applyMissionMove,
   applyPlantCare,
   chooseRoomMissions,
   defaultPlantState,
+  getPlantCareAvailability,
   getPlantStage,
   houseRooms,
   livingMissions,
+  livingShopItems,
   missionLocations,
   premiumBenefits,
+  reconcileOwnedShopItems,
+  renamePlant,
+  toggleOwnedShopItem,
 } from "./livingGame.js";
 
-const companionName = "夏萧因";
+const nanyuName = productConfig.companionName;
 
 const moods = [
   { label: "低落", tone: "cool" },
   { label: "疲惫", tone: "mist" },
   { label: "平稳", tone: "teal" },
   { label: "很好", tone: "gold" },
-];
-
-const initialMemoryItems = [
-  { date: "今天 10:25", text: "你提到工作有些忙" },
-  { date: "昨天 21:47", text: "你分享了喜欢的音乐" },
-  { date: "05/14 18:30", text: "一起讨论了旅行计划" },
-  { date: "05/12 22:10", text: "你说想养一只猫" },
-];
-
-const initialMessages = [
-  { from: "him", text: "今天过得怎么样？要不要一起听首歌放松一下。", time: "10:32" },
-  { from: "him", text: "午间心情确认：现在的心情是？我会按你的状态调整下午提醒。", time: "12:30", type: "mood" },
-  { from: "me", text: "有点累，但和你聊完好多了。", time: "10:33" },
-  { from: "him", text: "下午我再问你一次。要是你忙，我就把声音提醒换成轻提示。", time: "15:30", type: "mood" },
 ];
 
 const initialTasks = [
@@ -90,7 +114,7 @@ const periodOptions = [
 ];
 const hourOptions = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"));
 const minuteOptions = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"));
-const storageKeys = {
+const legacyKeys = {
   messages: "ai-companion.messages",
   memories: "ai-companion.memories",
   notifications: "ai-companion.notifications",
@@ -99,9 +123,15 @@ const storageKeys = {
   modelTone: "ai-companion.modelTone",
   appearance: "ai-companion.appearance",
   activation: "ai-companion.activation",
+  paymentOrder: "ai-companion.paymentOrder",
+  anonymousId: "ai-companion.anonymousId",
   userProfile: "ai-companion.userProfile",
   freeMessagesSent: "ai-companion.freeMessagesSent",
   livingGame: "ai-companion.livingGame",
+  tasks: "ai-companion.tasks",
+  privacyAccepted: "ai-companion.privacyAccepted",
+  usageStartedAt: "ai-companion.usageStartedAt",
+  usageReminderAt: "ai-companion.usageReminderAt",
 };
 
 const deviceTypeOptions = ["灯", "空调", "窗帘", "插座", "音箱", "其他"];
@@ -139,12 +169,20 @@ const modelStates = {
 };
 
 const appearanceOptions = [
-  { key: "butler", label: "智能管家", note: "全身 · 现代家居", src: "/assets/smart-butler-xiaxiaoyin.png" },
+  { key: "butler", label: "智能管家", note: "全身 · 现代家居", src: "/assets/smart-butler-nanyu.png" },
   { key: "auto", label: "随对话切换", note: "按回复切换表情与姿态" },
   { key: "moon", label: "月夜贵族", note: "克制 · 白色礼服", src: "/assets/model-noble-hero.png" },
   { key: "warm", label: "温柔近景", note: "柔和 · 陪伴感", src: "/assets/model-noble-warm.png" },
   { key: "guard", label: "守护状态", note: "冷静 · 安全感", src: "/assets/model-noble-guard.png" },
 ];
+
+const homeSceneAssets = Object.fromEntries(
+  ["morning", "day", "dusk", "night"].map((phase) => [phase, `/assets/home-scene-${phase}.png`]),
+);
+
+const homeCharacterAssets = Object.fromEntries(
+  ["calm", "warm", "concern", "guard", "butler"].map((state) => [state, `/assets/home-character-${state}.png`]),
+);
 
 const quickActions = [
   { key: "voice", label: "想听你的声音", text: "想听你的声音", type: "message", icon: Phone },
@@ -163,23 +201,16 @@ function loadStoredValue(key, fallback) {
   }
 }
 
+function getAnonymousId() {
+  const stored = localStorage.getItem(legacyKeys.anonymousId);
+  if (stored) return stored;
+  const id = globalThis.crypto?.randomUUID?.() || `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  localStorage.setItem(legacyKeys.anonymousId, id);
+  return id;
+}
+
 function nowLabel() {
   return new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
-
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function memoryFromText(text) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length < 4 || emojiOptions.includes(clean)) return "";
-  if (/^(抱抱我|想听你的声音|晚安|早安|想你)$/.test(clean)) return "";
-  const worthRemembering =
-    clean.length >= 14 ||
-    /工作|学习|考试|项目|会议|计划|提醒|明天|今天|周末|喜欢|讨厌|想要|准备|压力|焦虑|难过|开心|累|生病|电影|音乐|旅行|家|朋友/.test(clean);
-  if (!worthRemembering) return "";
-  return `你说：${clean.length > 28 ? `${clean.slice(0, 28)}...` : clean}`;
 }
 
 function inferModelTone(text, moodValue) {
@@ -272,24 +303,33 @@ function TimeWheel({ options, value, onChange, ariaLabel }) {
 
 function reminderLine(task) {
   const title = task?.title || "安排";
-  if (/喝水|水/.test(title)) return `${companionName}提醒你，该喝点水了。`;
-  if (/睡|放松|休息|冥想/.test(title)) return `${companionName}提醒你，该让自己放松一下了。`;
-  if (/会议|复盘|项目|工作/.test(title)) return `${companionName}提醒你，${title}快开始了。`;
-  return `${companionName}提醒你，该${title.replace(/提醒$/, "")}了。`;
+  if (/喝水|水/.test(title)) return `${nanyuName}提醒你，该喝点水了。`;
+  if (/睡|放松|休息|冥想/.test(title)) return `${nanyuName}提醒你，该让自己放松一下了。`;
+  if (/会议|复盘|项目|工作/.test(title)) return `${nanyuName}提醒你，${title}快开始了。`;
+  return `${nanyuName}提醒你，该${title.replace(/提醒$/, "")}了。`;
+}
+
+function taskTriggerAt(time, base = new Date()) {
+  const [hour, minute] = String(time || "20:00").split(":").map(Number);
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour || 0, minute || 0, 0, 0).toISOString();
+}
+
+function taskTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
 }
 
 const chibiAssets = {
-  hug: "/assets/chibi-xiaxiaoyin.png",
+  hug: "/assets/chibi-nanyu.png",
   hand: "/assets/chibi-hand.png",
   pat: "/assets/chibi-pat.png",
   stay: "/assets/chibi-stay.png",
-  remind: "/assets/chibi-xiaxiaoyin.png",
+  remind: "/assets/chibi-nanyu.png",
 };
 
 function ChibiFigure({ mood = "hug", label = "Q 版动作" }) {
   const src = chibiAssets[mood] || chibiAssets.hug;
   return (
-    <div className={`chibi-figure chibi-${mood}`} role="img" aria-label={`${companionName} ${label}`}>
+    <div className={`chibi-figure chibi-${mood}`} role="img" aria-label={`${nanyuName} ${label}`}>
       <span className="chibi-shadow" />
       <img src={src} alt="" aria-hidden="true" />
       <span className="chibi-spark one" />
@@ -298,40 +338,190 @@ function ChibiFigure({ mood = "hug", label = "Q 版动作" }) {
   );
 }
 
+const chiyanOutfits = [
+  { key: "linen", label: "浅色西装", note: "高领衫", src: "/assets/model-listening.png" },
+  { key: "vest", label: "叠穿马甲", note: "灰色马甲", src: "/assets/model-concern.png" },
+  { key: "warm", label: "温柔近景", note: "暖色", src: "/assets/model-warm.png" },
+];
+const initialLook = id => id === "chiyan" ? "linen" : "butler";
+const keepRecentMessages = messages => messages.filter(message => message.text.trim() || message.boundary).slice(-80);
+const baseAccountKeys = ["userProfile", "notifications", "notifiedTasks", "livingGame", "tasks"];
+
 export function App() {
+  const [session, setSession] = useState(() => readLocal(legacyKeys.activation, null));
+  const [verified, setVerified] = useState(() => !session?.sessionToken);
+  const [sessionProblem, setSessionProblem] = useState("");
+  const [activationStatus, setActivationStatus] = useState("");
+  const [restoredProfile, setRestoredProfile] = useState(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const storedSession = useRef(session);
+
+  useEffect(() => {
+    if (!storedSession.current?.sessionToken || verified) return;
+    let cancelled = false;
+    async function verify() {
+      try {
+        const original = storedSession.current;
+        const headers = { Authorization: `Bearer ${original.sessionToken}` };
+        const result = await fetch("/api/session", { headers });
+        if (cancelled) return;
+        if (result.status === 401) {
+          localStorage.removeItem(legacyKeys.activation);
+          setSession(null);
+          setVerified(true);
+          return;
+        }
+        const data = await result.json();
+        if (!result.ok || !data.active || typeof data.userId !== "string" || !data.userId) throw new Error("会话验证失败");
+        const account = { ...original, userId: data.userId, tier: data.tier,
+          sessionToken: data.sessionToken || original.sessionToken,
+          sessionExpiresAt: data.sessionExpiresAt, restoredSessions: data.sessions };
+        setSession(account);
+        setVerified(true);
+      } catch {
+        if (!cancelled) setSessionProblem("暂时无法验证账号，请联网后重试。");
+      }
+    }
+    verify();
+    return () => { cancelled = true; };
+  }, [verified]);
+
+  useEffect(() => {
+    function accountChanged(event) {
+      if (event.key !== legacyKeys.activation) return;
+      const latest = readLocal(legacyKeys.activation, null);
+      if ((latest?.userId ?? null) === (session?.userId ?? null)) return;
+      window.location.reload();
+    }
+    window.addEventListener("storage", accountChanged);
+    return () => window.removeEventListener("storage", accountChanged);
+  }, [session?.userId]);
+
+  function changeAccount(next, profile, setup = false, status = "") {
+    if (next && (!next.userId || !next.sessionToken)) throw new Error("激活响应缺少会话");
+    if (next) writeLocal(legacyKeys.activation, next);
+    else localStorage.removeItem(legacyKeys.activation);
+    setRestoredProfile(profile || null);
+    setNeedsSetup(setup);
+    setActivationStatus(status);
+    setSession(next);
+    setVerified(true);
+  }
+
+  if (!verified) return <main className="app-shell">
+    <p role="status">{sessionProblem || "正在验证账号…"}</p>
+    {sessionProblem && <button type="button" onClick={() => window.location.reload()}>重试</button>}
+  </main>;
+  const scope = accountScope(session?.userId);
+  return <AccountApp key={scope} scope={scope} initialActivation={session}
+    initialProfile={restoredProfile} needsSetup={needsSetup} activationStatus={activationStatus} onAccountChange={changeAccount} />;
+}
+
+function AccountApp({ scope, initialActivation, initialProfile, needsSetup, activationStatus, onAccountChange }) {
+  const storageKeys = useMemo(() => ({
+    ...legacyKeys,
+    ...Object.fromEntries(baseAccountKeys.map(name => [name, scopedKey(scope, name)])),
+  }), [scope]);
+  const selectedKey = scopedKey(scope, "selected");
+  const [character, setCharacter] = useState(() => companionFor(readLocal(selectedKey, null, sessionStorage)));
+  const roleKey = name => scopedKey(scope, character.id + ":" + name);
+  const memoryKey = roleKey("confirmed");
+  const ritualKey = roleKey("ritual");
+  const feedbackKey = roleKey("feedback");
+  const isNanyu = character.id === "nanyu";
+  const companionName = isNanyu ? nanyuName : character.name;
+  const portrait = character.portrait;
+  const pending = useRef(null);
+  const [proposal, setProposal] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [retry, setRetry] = useState(null);
+  const [draft, setDraft] = useState("");
+  const [progressReply, setProgressReply] = useState("");
+  const [feedback, setFeedback] = useRoleValue(scope, character.id, "feedback", () => ({}));
+  const [scene, setScene] = useRoleValue(scope, character.id, "scene", () => "auto");
+
+  function switchCompanion(id) {
+    if (pending.current) return;
+    const next = companionFor(id);
+    try { sessionStorage.setItem(selectedKey, JSON.stringify(next.id)); } catch { /* In-memory selection still works. */ }
+    ++livingRoomRequestRef.current;
+    setLivingSelection([]);
+    setLivingFeedback("");
+    setLivingMissionOpen(false);
+    setCatalogMissions([]);
+    setCharacter(next);
+    setDraft("");
+    setProposal(null);
+    setNotice("");
+    setRetry(null);
+  }
+
+  function feedbackButtons(message) {
+    if (message.from !== "him" || !message.turnId || message.unconfirmed || message.safety) return null;
+    return <div className="companion-feedback" role="group" aria-label="评价此条回复">
+      {Object.entries(feedbackChoices).map(([choice, label]) => <button key={choice} type="button"
+        aria-pressed={feedback[message.turnId] === choice} onClick={() => {
+          try { setFeedback(rateReply(localStorage, feedbackKey, message.turnId, choice)); }
+          catch { setNotice("反馈暂未保存。"); }
+        }}>{label}</button>)}
+    </div>;
+  }
+
   const [mood, setMood] = useState(3);
-  const [tasks, setTasks] = useState(initialTasks);
+  const [tasks, setTasks] = useState(() =>
+    loadStoredValue(storageKeys.tasks, initialTasks).map((task) => ({ ...task, icon: task.icon || Calendar })),
+  );
   const [activeScene, setActiveScene] = useState(null);
   const [pendingScene, setPendingScene] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment") === "return") {
+      const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+      return pendingOrder?.kind === "shop" ? "smart" : "me";
+    }
+    const tab = params.get("tab");
     return ["home", "record", "smart", "me"].includes(tab) ? tab : "home";
   });
   const [recordView, setRecordView] = useState(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    return view === "memory" ? "memory" : "schedule";
+    return ["memory", "story", "checkin", "voice"].includes(view) ? view : "schedule";
   });
   const [activationCode, setActivationCode] = useState("");
-  const [redeemedCode, setRedeemedCode] = useState("");
+  const [purchaseStatus, setPurchaseStatus] = useState(activationStatus);
+  const [shopPurchaseStatus, setShopPurchaseStatus] = useState("");
+  const [paymentOrder, setPaymentOrder] = useState(() => loadStoredValue(storageKeys.paymentOrder, null));
+  const [isPurchasing, setIsPurchasing] = useState(false);
+  const [shopPurchasingId, setShopPurchasingId] = useState("");
   const [newTaskTime, setNewTaskTime] = useState("20:00");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskNote, setNewTaskNote] = useState("");
-  const [messages, setMessages] = useState(() => loadStoredValue(storageKeys.messages, initialMessages));
-  const [memoryItems, setMemoryItems] = useState(() => loadStoredValue(storageKeys.memories, initialMemoryItems));
+  const [messages, setMessages, primaryMessages, setPrimaryMessages] = useRoleValue(scope, character.id, "messages", () => [], keepRecentMessages);
+  const [memoryItems, setMemoryItems, primaryMemories, setPrimaryMemories] = useRoleValue(scope, character.id, "activities", () => []);
   const [notifications, setNotifications] = useState(() => loadStoredValue(storageKeys.notifications, []));
-  const [preferences, setPreferences] = useState(() => loadStoredValue(storageKeys.preferences, ["gentle"]));
+  const [preferences, setPreferences, primaryPreferences, setPrimaryPreferences] = useRoleValue(scope, character.id, "preferences", () => ["gentle"]);
   const [notifiedTaskKeys, setNotifiedTaskKeys] = useState(() => loadStoredValue(storageKeys.notifiedTasks, []));
-  const [modelTone, setModelTone] = useState(() => loadStoredValue(storageKeys.modelTone, "calm"));
-  const [appearance, setAppearance] = useState(() => loadStoredValue(storageKeys.appearance, "butler"));
-  const [activation, setActivation] = useState(() => loadStoredValue(storageKeys.activation, null));
-  const [userProfile, setUserProfile] = useState(() => loadStoredValue(storageKeys.userProfile, null));
+  const [modelTone, setModelTone, primaryModelTone, setPrimaryModelTone] = useRoleValue(scope, character.id, "modelTone", () => "calm");
+  const [appearance, setAppearance, primaryAppearance, setPrimaryAppearance] = useRoleValue(scope, character.id, "appearance", initialLook);
+  const [homeTimePhase, setHomeTimePhase] = useState(() => getHomeTimePhase());
+  const [homePortraitResponding, setHomePortraitResponding] = useState(false);
+  const [backgroundMusicMuted, setBackgroundMusicMuted] = useState(() => {
+    const stored = localStorage.getItem(backgroundMusicStorageKey)
+      ?? localStorage.getItem("y-companion-living-music-muted");
+    return stored === "true";
+  });
+  const [homePlaylistIndex, setHomePlaylistIndex] = useState(() => getRandomPlaylistIndex());
+  const [activation, setActivation] = useState(initialActivation);
+  const [userProfile, setUserProfile] = useState(() => initialProfile || loadStoredValue(storageKeys.userProfile, null));
+  const [fixtureQuota, setFixtureQuota] = useState(null);
   const [freeMessagesSent, setFreeMessagesSent] = useState(() => loadStoredValue(storageKeys.freeMessagesSent, 0));
   const [profilePanel, setProfilePanel] = useState(null);
+  const [pwaInstallState, setPwaInstallState] = useState(() => getPwaInstallState());
+  const [showPwaInstallHelp, setShowPwaInstallHelp] = useState(false);
   const [actionEffect, setActionEffect] = useState(null);
   const [activeReminder, setActiveReminder] = useState(null);
   const [showConversation, setShowConversation] = useState(false);
-  const [showProfileSetup, setShowProfileSetup] = useState(false);
-  const [profileDraft, setProfileDraft] = useState(() => loadStoredValue(storageKeys.userProfile, {
+  const [showProfileSetup, setShowProfileSetup] = useState(needsSetup);
+  const [profileDraft, setProfileDraft] = useState(() => initialProfile || loadStoredValue(storageKeys.userProfile, {
     nickname: "",
     location: "",
     conversation_style: "",
@@ -339,12 +529,11 @@ export function App() {
   const [devices, setDevices] = useState([]);
   const [deviceDraft, setDeviceDraft] = useState({ device_name: "", device_type: "灯" });
   const [showActivationCode, setShowActivationCode] = useState(false);
-  const [draft, setDraft] = useState("");
   const [isReplying, setIsReplying] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
-  const [livingGame, setLivingGame] = useState(() => {
-    const stored = loadStoredValue(storageKeys.livingGame, {});
+  const [livingGame, setLivingGame, primaryLivingGame, setPrimaryLivingGame] = useRoleValue(scope, character.id, "livingGame", id => {
+    const stored = readLocal(scopedKey(scope, id + ":livingGame"), {});
     const activeRoom = houseRooms.some((room) => room.id === stored.activeRoom) ? stored.activeRoom : "living";
     const recentIds = Array.isArray(stored.recentIds) ? stored.recentIds.slice(0, 8) : [];
     const storedRoomMissionIds = Array.isArray(stored.roomMissionIds)
@@ -370,66 +559,145 @@ export function App() {
       plant: {
         ...defaultPlantState,
         ...(stored.plant && typeof stored.plant === "object" ? stored.plant : {}),
-        log: Array.isArray(stored.plant?.log) ? stored.plant.log.slice(0, 8) : [],
+        log: Array.isArray(stored.plant?.log) ? stored.plant.log.slice(0, 16) : [],
       },
+      actions: Array.isArray(stored.actions) ? stored.actions.slice(0, 30) : [],
     };
   });
+  const [catalogMissions, setCatalogMissions] = useState([]);
   const [livingSelection, setLivingSelection] = useState([]);
   const [livingFeedback, setLivingFeedback] = useState("");
-  const [livingView, setLivingView] = useState("mission");
+  const [livingView, setLivingView] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+    return params.get("payment") === "return" && pendingOrder?.kind === "shop" ? "shop" : "mission";
+  });
   const [livingMissionOpen, setLivingMissionOpen] = useState(false);
   const [giftPreview, setGiftPreview] = useState(null);
   const [giftReaction, setGiftReaction] = useState("");
+  const [privacyAccepted, setPrivacyAccepted] = useState(() => loadStoredValue(storageKeys.privacyAccepted, false));
+  const [privacyChecks, setPrivacyChecks] = useState({ ai: false, data: false });
+  const [showUsageReminder, setShowUsageReminder] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [restoring, setRestoring] = useState(Boolean(initialActivation?.sessionToken));
+  const [reportDraft, setReportDraft] = useState("");
+  const [dataMessage, setDataMessage] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [accountSessions, setAccountSessions] = useState([]);
+  const cloudSaveTimerRef = useRef(null);
+  const cloudWriteRef = useRef(null);
+  const livingRoomRequestRef = useRef(0);
+  const homePortraitTimerRef = useRef(null);
+  const homeAudioRef = useRef(null);
+  const paymentCheckRef = useRef(false);
+  const paymentWarmRef = useRef(false);
 
-  const isActivated = Boolean(activation?.userId);
-  const isRestrictedTab = !isActivated && ["record", "smart"].includes(activeTab);
+  const isActivated = Boolean(activation?.sessionToken);
+  const isRestrictedTab = !isActivated && activeTab === "smart";
   const activeMood = moods[mood];
   const completedCount = useMemo(() => tasks.filter((task) => task.done).length, [tasks]);
   const unreadCount = notifications.filter((item) => !item.read).length;
   const pageClass = `tab-${activeTab} ${isRestrictedTab ? "is-restricted" : ""}`;
   const modelState = modelStates[modelTone] || modelStates.calm;
-  const appearanceState = appearanceOptions.find((item) => item.key === appearance) || appearanceOptions[0];
-  const displayModelSrc = appearanceState.src || modelState.src;
+  const outfits = isNanyu ? appearanceOptions : chiyanOutfits;
+  const appearanceState = outfits.find((item) => item.key === appearance) || outfits[0];
+  const homeWeather = useMemo(() => inferHomeWeather(messages), [messages]);
+  const homeCharacter = resolveHomeCharacter(appearanceState.key, modelState.tone);
+
+  useEffect(() => subscribePwaInstall(setPwaInstallState), []);
+  const homeCharacterSrc = isNanyu ? homeCharacterAssets[homeCharacter] || homeCharacterAssets.calm : appearanceState.src;
+  const homeSceneSrc = homeSceneAssets[scene === "auto" ? homeTimePhase : scene] || homeSceneAssets.night;
   const taskTime = splitTaskTime(newTaskTime);
-  const activeLivingMission = livingMissions.find((mission) => mission.id === livingGame.activeMissionId) || livingMissions[0];
+  const allLivingMissions = useMemo(
+    () => mergeCatalogMissions(livingMissions, catalogMissions),
+    [catalogMissions],
+  );
+  const activeLivingMission = allLivingMissions.find((mission) => mission.id === livingGame.activeMissionId)
+    || allLivingMissions[0];
   const visibleLivingMissions = livingGame.roomMissionIds
-    .map((id) => livingMissions.find((mission) => mission.id === id))
+    .map((id) => allLivingMissions.find((mission) => mission.id === id))
     .filter(Boolean);
 
-  useEffect(() => {
-    localStorage.setItem(storageKeys.messages, JSON.stringify(messages.slice(-80)));
-  }, [messages]);
 
-  useEffect(() => {
-    localStorage.setItem(storageKeys.memories, JSON.stringify(memoryItems.slice(0, 30)));
-  }, [memoryItems]);
 
   useEffect(() => {
     localStorage.setItem(storageKeys.notifications, JSON.stringify(notifications.slice(0, 30)));
   }, [notifications]);
 
-  useEffect(() => {
-    localStorage.setItem(storageKeys.preferences, JSON.stringify(preferences));
-  }, [preferences]);
 
   useEffect(() => {
     localStorage.setItem(storageKeys.notifiedTasks, JSON.stringify(notifiedTaskKeys.slice(-80)));
   }, [notifiedTaskKeys]);
 
-  useEffect(() => {
-    localStorage.setItem(storageKeys.modelTone, JSON.stringify(modelTone));
-  }, [modelTone]);
 
   useEffect(() => {
-    localStorage.setItem(storageKeys.appearance, JSON.stringify(appearance));
-  }, [appearance]);
+    const updateTimePhase = () => setHomeTimePhase(getHomeTimePhase());
+    const timer = window.setInterval(updateTimePhase, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const audio = homeAudioRef.current;
+    if (!audio) return;
+    if (activeTab !== "home") {
+      audio.pause();
+      return;
+    }
+    const nextTrack = getLivingAudioTrack("home", homePlaylistIndex);
+    if (audio.getAttribute("src") !== nextTrack) audio.src = nextTrack;
+    audio.volume = backgroundMusicVolume;
+    audio.muted = backgroundMusicMuted;
+    if (!backgroundMusicMuted) audio.play().catch(() => {});
+  }, [activeTab, backgroundMusicMuted, homePlaylistIndex]);
+
+  useEffect(() => {
+    if (paymentWarmRef.current || !["me", "smart"].includes(activeTab)) return;
+    paymentWarmRef.current = true;
+    fetch("/api/payment?warm=1", { cache: "no-store" }).catch(() => {
+      paymentWarmRef.current = false;
+    });
+  }, [activeTab]);
+
+  useEffect(() => () => window.clearTimeout(homePortraitTimerRef.current), []);
+
 
   useEffect(() => {
     if (activation) {
       localStorage.setItem(storageKeys.activation, JSON.stringify(activation));
-      setRedeemedCode(activation.code || "");
     }
   }, [activation]);
+
+  useEffect(() => {
+    if (paymentOrder) {
+      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(paymentOrder));
+    } else {
+      localStorage.removeItem(storageKeys.paymentOrder);
+    }
+  }, [paymentOrder]);
+
+  useEffect(() => {
+    if (!paymentOrder?.orderId || (paymentOrder.kind !== "shop" && isActivated)) return undefined;
+    const returnedFromAlipay = new URLSearchParams(window.location.search).get("payment") === "return";
+    checkPendingPayment(paymentOrder, !returnedFromAlipay);
+    const timer = window.setInterval(() => checkPendingPayment(paymentOrder, true), 4_000);
+    return () => window.clearInterval(timer);
+  }, [paymentOrder?.orderId, isActivated]);
+
+  useEffect(() => {
+    if (!activation?.sessionToken) return undefined;
+    let cancelled = false;
+    fetch("/api/shop", { headers: { Authorization: `Bearer ${activation.sessionToken}` } })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "已拥有物品同步失败");
+        if (cancelled || !Array.isArray(data.itemIds)) return;
+        setLivingGame((current) => reconcileOwnedShopItems(current, data.itemIds));
+      })
+      .catch((error) => console.error(error));
+    return () => {
+      cancelled = true;
+    };
+  }, [activation?.sessionToken]);
 
   useEffect(() => {
     if (userProfile) localStorage.setItem(storageKeys.userProfile, JSON.stringify(userProfile));
@@ -439,17 +707,174 @@ export function App() {
     localStorage.setItem(storageKeys.freeMessagesSent, JSON.stringify(freeMessagesSent));
   }, [freeMessagesSent]);
 
+
+
   useEffect(() => {
-    localStorage.setItem(storageKeys.livingGame, JSON.stringify(livingGame));
-  }, [livingGame]);
+    localStorage.setItem(
+      storageKeys.tasks,
+      JSON.stringify(tasks.map(({ id, time, title, note, done }) => ({ id, time, title, note, done }))),
+    );
+  }, [tasks]);
+
+  useEffect(() => {
+    const existing = Number(localStorage.getItem(storageKeys.usageStartedAt));
+    const startedAt = Number.isFinite(existing) && existing > 0 ? existing : Date.now();
+    if (!existing) localStorage.setItem(storageKeys.usageStartedAt, String(startedAt));
+    function checkUsageTime() {
+      const lastReminderAt = Number(localStorage.getItem(storageKeys.usageReminderAt)) || 0;
+      if (shouldShowUsageReminder(startedAt, Date.now(), lastReminderAt)) setShowUsageReminder(true);
+    }
+    checkUsageTime();
+    const timer = window.setInterval(checkUsageTime, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!activation?.sessionToken) {
+      setCloudReady(false);
+      setAccountSessions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    setCloudReady(false);
+
+    async function restoreCloudState() {
+      let token = activation.sessionToken;
+      let sessionValid = false;
+      try {
+        const authHeaders = () => ({ Authorization: `Bearer ${token}` });
+        const sessionResponse = await fetch("/api/session", { headers: authHeaders() });
+        const sessionData = await sessionResponse.json().catch(() => ({}));
+        if (!sessionResponse.ok) {
+          if (sessionResponse.status === 401) {
+            if (!cancelled) {
+              onAccountChange(null);
+            }
+            return;
+          }
+          throw new Error(sessionData.error || "会话校验失败");
+        }
+        if (sessionData.userId !== initialActivation.userId) {
+          if (!cancelled) onAccountChange(null);
+          return;
+        }
+
+        if (sessionData.sessionToken) {
+          token = sessionData.sessionToken;
+          if (!cancelled) {
+            setActivation((current) => ({
+              ...current,
+              sessionToken: token,
+              sessionExpiresAt: sessionData.sessionExpiresAt,
+            }));
+          }
+        }
+        if (!cancelled) setAccountSessions(sessionData.sessions || []);
+
+        if (Date.parse(sessionData.sessionExpiresAt) - Date.now() < 7 * 24 * 60 * 60 * 1000) {
+          const renewalResponse = await fetch("/api/session", { method: "PATCH", headers: authHeaders() });
+          const renewal = await renewalResponse.json().catch(() => ({}));
+          if (renewalResponse.ok && renewal.sessionToken) {
+            token = renewal.sessionToken;
+            if (!cancelled) {
+              setActivation((current) => ({
+                ...current,
+                sessionToken: token,
+                sessionExpiresAt: renewal.sessionExpiresAt,
+              }));
+            }
+          }
+        }
+
+        const profileResponse = await fetch("/api/account", { headers: authHeaders() });
+        if (!profileResponse.ok) throw new Error("个人资料读取失败");
+        const account = await profileResponse.json();
+        if (!cancelled && account.profile) {
+          setUserProfile(account.profile);
+          setProfileDraft(account.profile);
+        }
+        const stateResponse = await fetch("/api/state", { headers: authHeaders() });
+        const data = await stateResponse.json().catch(() => ({}));
+        if (!stateResponse.ok) throw new Error(data.error || "云端记录读取失败");
+        sessionValid = true;
+        if (cancelled || !data.state) return;
+        const state = data.state;
+        if (Array.isArray(state.messages)) setPrimaryMessages(state.messages);
+        if (Array.isArray(state.memories)) setPrimaryMemories(state.memories);
+        if (Array.isArray(state.notifications)) setNotifications(state.notifications);
+        if (Array.isArray(state.preferences)) setPrimaryPreferences(state.preferences);
+        if (Array.isArray(state.tasks)) setTasks(state.tasks.map((task) => ({ ...task, icon: Calendar })));
+        if (state.livingGame && typeof state.livingGame === "object") {
+          setPrimaryLivingGame((current) => ({ ...current, ...state.livingGame }));
+        }
+        if (state.modelTone) setPrimaryModelTone(state.modelTone);
+        if (state.appearance) setPrimaryAppearance(state.appearance);
+
+      } catch (error) {
+        console.error(error);
+      } finally {
+        if (!cancelled) {
+          setRestoring(false);
+          if (sessionValid) setCloudReady(true);
+        }
+      }
+    }
+
+    restoreCloudState();
+    return () => {
+      cancelled = true;
+    };
+  }, [activation?.sessionToken]);
+
+  useEffect(() => {
+    if (!cloudReady || !activation?.sessionToken) return undefined;
+    window.clearTimeout(cloudSaveTimerRef.current);
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      const state = buildCloudState({
+        messages: keepRecentMessages(primaryMessages),
+        memoryItems: primaryMemories,
+        notifications,
+        preferences: primaryPreferences,
+        tasks,
+        livingGame: primaryLivingGame,
+        modelTone: primaryModelTone,
+        appearance: primaryAppearance,
+        freeMessagesSent,
+      });
+      cloudWriteRef.current = fetch("/api/state", {
+        method: "PUT",
+        headers: sessionHeaders(true),
+        body: JSON.stringify({ state }),
+      }).catch((error) => console.error(error));
+    }, 1200);
+    return () => window.clearTimeout(cloudSaveTimerRef.current);
+  }, [
+    activation?.sessionToken,
+    primaryAppearance,
+    cloudReady,
+    freeMessagesSent,
+    primaryLivingGame,
+    primaryMemories,
+    primaryMessages,
+    primaryModelTone,
+    notifications,
+    primaryPreferences,
+    tasks,
+  ]);
 
   useEffect(() => {
     if (!isActivated) return;
     fetchDevices();
-  }, [isActivated, activation?.userId, activeTab]);
+  }, [isActivated, activation?.sessionToken, activeTab]);
+
+  useEffect(() => {
+    if (!isActivated || !cloudReady || activeTab !== "smart") return;
+    loadLivingMissions(livingGame.activeRoom);
+  }, [isActivated, cloudReady, activation?.sessionToken, activeTab, character.id]);
 
   useEffect(() => {
     function checkDueTasks() {
+      if (isActivated && cloudReady && navigator.onLine) return;
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
       const current = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -471,23 +896,75 @@ export function App() {
     checkDueTasks();
     const timer = window.setInterval(checkDueTasks, 30000);
     return () => window.clearInterval(timer);
-  }, [notifiedTaskKeys, tasks]);
+  }, [cloudReady, isActivated, notifiedTaskKeys, tasks]);
 
-  function rememberMessage(text) {
-    const memory = memoryFromText(text);
-    if (!memory) return;
-    setMemoryItems((current) => {
-      if (current.some((item) => item.text === memory)) return current;
-      return [{ date: `刚刚 ${nowLabel()}`, text: memory }, ...current].slice(0, 12);
+  useEffect(() => {
+    if (!isActivated || !cloudReady) return undefined;
+    const token = activation.sessionToken;
+    let stopped = false;
+
+    async function pullDue() {
+      try {
+        const data = await fetchDueReminders(token);
+        if (stopped || !Array.isArray(data.notifications)) return;
+        const remote = data.notifications.map((item) => ({
+          id: item.id,
+          reminderId: item.reminderId,
+          taskId: item.metadata?.taskId,
+          time: item.createdAt ? new Date(item.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }) : nowLabel(),
+          read: Boolean(item.readAt),
+          title: item.title,
+          text: item.text,
+          tab: "record",
+          view: "schedule",
+        }));
+        setNotifications((current) => [
+          ...remote,
+          ...current.filter((item) => !remote.some((entry) => entry.id === item.id)),
+        ].slice(0, 30));
+        const due = data.notifications.find((item) => !item.readAt);
+        if (due) {
+          setActiveReminder((current) => current || {
+            id: due.metadata?.taskId,
+            title: due.metadata?.title || "安排",
+            note: due.metadata?.note || "",
+            time: due.metadata?.triggerAt
+              ? new Date(due.metadata.triggerAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
+              : nowLabel(),
+            reminderId: due.reminderId,
+            notificationId: due.id,
+          });
+        }
+      } catch {
+        // Local reminders remain available while offline.
+      }
+    }
+
+    pullDue();
+    const timer = window.setInterval(pullDue, 30_000);
+    const onVisible = () => { if (document.visibilityState === "visible") pullDue(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [activation?.sessionToken, cloudReady, isActivated]);
+
+  useEffect(() => {
+    if (!isActivated || !cloudReady) return;
+    const now = Date.now();
+    tasks.filter((task) => !task.done && Date.parse(taskTriggerAt(task.time)) > now).forEach((task) => {
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
     });
-  }
+  }, [activation?.sessionToken, cloudReady, isActivated]);
 
   function addTimelineMemory(text) {
     setMemoryItems((current) => [{ date: `刚刚 ${nowLabel()}`, text }, ...current].slice(0, 12));
   }
 
   function refreshLivingMissions(roomId = livingGame.activeRoom) {
-    const nextMissions = chooseRoomMissions(livingMissions, roomId, livingGame.recentIds);
+    const nextMissions = chooseRoomMissions(allLivingMissions, roomId, livingGame.recentIds);
     setLivingGame((current) => ({
       ...current,
       activeRoom: roomId,
@@ -499,8 +976,38 @@ export function App() {
     setLivingMissionOpen(false);
   }
 
+  async function loadLivingMissions(roomId = livingGame.activeRoom, requestId = ++livingRoomRequestRef.current) {
+    if (!activation?.sessionToken) {
+      return;
+    }
+    try {
+      const data = await fetchRoomContent(activation.sessionToken, roomId);
+      if (requestId !== livingRoomRequestRef.current) return;
+      if (!data.items.length) {
+        return;
+      }
+      setCatalogMissions((current) => mergeCatalogMissions(current, data.items));
+      setLivingGame((current) => ({
+        ...current,
+        activeRoom: roomId,
+        roomMissionIds: data.items.map((mission) => mission.id),
+        activeMissionId: data.items[0]?.id || current.activeMissionId,
+      }));
+      setLivingSelection([]);
+      setLivingFeedback("");
+      setLivingMissionOpen(false);
+    } catch (error) {
+      console.error(error);
+      if (requestId === livingRoomRequestRef.current && livingGame.activeRoom !== roomId) {
+        refreshLivingMissions(roomId);
+      }
+    }
+  }
+
   function changeLivingRoom(roomId) {
+    const requestId = ++livingRoomRequestRef.current;
     refreshLivingMissions(roomId);
+    void loadLivingMissions(roomId, requestId);
   }
 
   function openLivingMission(missionId) {
@@ -526,7 +1033,8 @@ export function App() {
   }
 
   function completeLivingMission(mission, outcome = {}) {
-    setLivingGame((current) => ({
+    if (livingGame.completedIds.includes(mission.id)) return;
+    setLivingGame((current) => appendLivingAction({
       ...current,
       completedIds: current.completedIds.includes(mission.id)
         ? current.completedIds
@@ -535,10 +1043,13 @@ export function App() {
         ? current.keepsakes
         : [mission.keepsake, ...current.keepsakes].slice(0, 36),
       recentIds: [mission.id, ...current.recentIds.filter((id) => id !== mission.id)].slice(0, 8),
-    }));
+    }, { type: "mission", detail: outcome.memory || mission.memory }));
     addTimelineMemory(outcome.memory || mission.memory);
     addNotification({ title: "共同生活 · 新印记", text: `获得「${mission.keepsake}」`, tab: "smart" });
     setModelTone("warm");
+    if (activation?.sessionToken) {
+      recordContentCompletion(activation.sessionToken, mission.id, outcome).catch((error) => console.error(error));
+    }
   }
 
   function handleLivingOption(optionIndex) {
@@ -567,35 +1078,81 @@ export function App() {
   }
 
   function careForLivingPlant(action) {
+    const availability = getPlantCareAvailability(livingGame.plant, action);
+    if (!availability.allowed) {
+      return { ok: false, message: `今天的${action === "water" ? "浇水" : action === "fertilize" ? "施肥" : "修剪"}次数已经用完，明天再一起照顾它。` };
+    }
     const beforeStage = getPlantStage(livingGame.plant);
     const nextPlant = applyPlantCare(livingGame.plant, action);
     const nextStage = getPlantStage(nextPlant);
-    setLivingGame((current) => ({ ...current, plant: applyPlantCare(current.plant, action) }));
+    const actionLabel = { water: "给花浇了水", fertilize: "给花施了肥", prune: "修剪了花枝" }[action];
+    setLivingGame((current) => appendLivingAction(
+      { ...current, plant: applyPlantCare(current.plant, action) },
+      { type: `plant_${action}`, detail: `我们一起${actionLabel}，它现在是「${nextStage.label}」。` },
+    ));
     if (beforeStage.id !== nextStage.id) {
-      addTimelineMemory(`我们一起照料的月白蔷薇长到了「${nextStage.label}」。`);
+      addTimelineMemory(`我们一起照料的${nextPlant.name}长到了「${nextStage.label}」。`);
     }
     setModelTone("warm");
+    return { ok: true };
+  }
+
+  function renameLivingPlant(name) {
+    const nextPlant = renamePlant(livingGame.plant, name);
+    if (nextPlant === livingGame.plant) return { ok: false, message: "先给它写下一个名字。" };
+    setLivingGame((current) => appendLivingAction(
+      { ...current, plant: renamePlant(current.plant, name) },
+      { type: "plant_rename", detail: `我们把共同养的花命名为「${nextPlant.name}」。` },
+    ));
+    addTimelineMemory(`我们把共同养的花命名为「${nextPlant.name}」。`);
+    return { ok: true, name: nextPlant.name };
   }
 
   function selectOwnedOutfit(outfitId) {
     setLivingGame((current) => {
       if (outfitId !== "home" && !current.giftedIds.includes(outfitId)) return current;
-      return { ...current, outfitId };
+      const outfitName = outfitId === "home"
+        ? "夜居衬衫"
+        : livingShopItems.find((item) => item.id === outfitId)?.name || "新衣服";
+      return appendLivingAction({ ...current, outfitId }, { type: "outfit", detail: `他换上了「${outfitName}」。` });
     });
     setModelTone("warm");
   }
 
   function experienceGift(item) {
-    setLivingGame((current) => ({
+    setLivingGame((current) => appendLivingAction({
       ...current,
       giftedIds: current.giftedIds.includes(item.id) ? current.giftedIds : [item.id, ...current.giftedIds].slice(0, 24),
       decorId: item.category === "布置" ? item.id : current.decorId,
       outfitId: item.category === "外观" ? item.id : current.outfitId,
       giftId: item.category === "礼物" ? item.id : current.giftId,
-    }));
+    }, { type: `shop_${item.category}`, detail: item.memory }));
     addTimelineMemory(item.memory);
     addNotification({ title: "心意小铺 · 心意已收下", text: item.name, tab: "smart" });
     setGiftReaction(item.reaction);
+    setModelTone("warm");
+  }
+
+  function toggleOwnedLivingItem(item) {
+    setLivingGame((current) => {
+      const wasActive = item.category === "外观"
+        ? current.outfitId === item.id
+        : item.category === "礼物"
+          ? current.giftId === item.id
+          : current.decorId === item.id;
+      const next = toggleOwnedShopItem(current, item);
+      if (next === current) return current;
+      const detail = wasActive
+        ? item.category === "外观"
+          ? `他换回了「夜居衬衫」。`
+          : `我们把「${item.name}」从小屋里收好了。`
+        : item.category === "外观"
+          ? `他重新换上了「${item.name}」。`
+          : `我们重新把「${item.name}」摆进了小屋。`;
+      return appendLivingAction(next, { type: `shop_toggle_${item.category}`, detail });
+    });
+    setGiftPreview(null);
+    setGiftReaction("");
     setModelTone("warm");
   }
 
@@ -622,6 +1179,9 @@ export function App() {
     setNotifications((current) =>
       current.map((notification) => (notification.id === item.id ? { ...notification, read: true } : notification)),
     );
+    if (item.reminderId && activation?.sessionToken) {
+      acknowledgeTaskReminder(activation.sessionToken, item.reminderId).catch(() => {});
+    }
   }
 
   function deleteNotification(id) {
@@ -664,28 +1224,33 @@ export function App() {
   }
 
   function toggleTask(taskId) {
-    setTasks((current) =>
-      current.map((task) => (task.id === taskId ? { ...task, done: !task.done } : task)),
-    );
+    setTasks((current) => current.map((task) => {
+      if (task.id !== taskId) return task;
+      const next = { ...task, done: !task.done };
+      if (activation?.sessionToken) {
+        if (next.done) cancelTaskReminder(activation.sessionToken, task.id).catch(() => {});
+        else upsertTaskReminder(activation.sessionToken, next, taskTriggerAt(next.time), taskTimezone()).catch(() => {});
+      }
+      return next;
+    }));
   }
 
   function addTask() {
     const title = newTaskTitle.trim();
     if (!title) return;
 
-    setTasks((current) =>
-      [
-        ...current,
-        {
-          id: Date.now(),
-          time: newTaskTime || "20:00",
-          title,
-          note: newTaskNote.trim(),
-          icon: Calendar,
-          done: false,
-        },
-      ].sort((a, b) => a.time.localeCompare(b.time)),
-    );
+    const task = {
+      id: Date.now(),
+      time: newTaskTime || "20:00",
+      title,
+      note: newTaskNote.trim(),
+      icon: Calendar,
+      done: false,
+    };
+    setTasks((current) => [...current, task].sort((a, b) => a.time.localeCompare(b.time)));
+    if (activation?.sessionToken) {
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
+    }
     setNewTaskTitle("");
     setNewTaskNote("");
   }
@@ -696,10 +1261,16 @@ export function App() {
 
   function deleteTask(taskId) {
     setTasks((current) => current.filter((task) => task.id !== taskId));
+    if (activation?.sessionToken) cancelTaskReminder(activation.sessionToken, taskId).catch(() => {});
   }
 
   function dismissReminder() {
-    if (activeReminder) toggleTask(activeReminder.id);
+    if (activeReminder?.reminderId && activation?.sessionToken) {
+      acknowledgeTaskReminder(activation.sessionToken, activeReminder.reminderId).catch(() => {});
+    }
+    if (activeReminder) {
+      setTasks((current) => current.map((task) => (task.id === activeReminder.id ? { ...task, done: true } : task)));
+    }
     setActiveReminder(null);
   }
 
@@ -709,6 +1280,9 @@ export function App() {
     setTasks((current) =>
       current.map((task) => (task.id === activeReminder.id ? { ...task, time: formatTaskTime(next), done: false } : task)),
     );
+    if (activeReminder.reminderId && activation?.sessionToken) {
+      snoozeTaskReminder(activation.sessionToken, activeReminder.reminderId, 10).catch(() => {});
+    }
     setActiveReminder(null);
   }
 
@@ -759,8 +1333,299 @@ export function App() {
     }
   }
 
-  async function redeemActivation() {
-    const code = activationCode.trim();
+  function sessionHeaders(json = false) {
+    return {
+      ...(json ? { "Content-Type": "application/json" } : {}),
+      ...(activation?.sessionToken ? { Authorization: `Bearer ${activation.sessionToken}` } : {}),
+    };
+  }
+
+  function clearLocalSession() {
+    localStorage.removeItem(storageKeys.activation);
+    onAccountChange(null);
+  }
+
+  async function logoutCurrentSession() {
+    if (!activation?.sessionToken) return;
+    const response = await fetch("/api/session", { method: "DELETE", headers: sessionHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setDataMessage(data.error || "退出失败，请稍后再试。");
+      return;
+    }
+    clearLocalSession();
+  }
+
+  async function revokeAccountSession(session) {
+    if (!activation?.sessionToken) return;
+    const response = await fetch("/api/session", {
+      method: "DELETE",
+      headers: sessionHeaders(true),
+      body: JSON.stringify({ id: session.id }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setDataMessage(data.error || "会话退出失败，请稍后再试。");
+      return;
+    }
+    if (session.current || data.current) {
+      clearLocalSession();
+      return;
+    }
+    setAccountSessions((current) => current.filter((item) => item.id !== session.id));
+    setDataMessage("该设备会话已退出。");
+  }
+
+  function acceptPrivacyNotice() {
+    if (!privacyChecks.ai || !privacyChecks.data) return;
+    setPrivacyAccepted(true);
+    localStorage.setItem(storageKeys.privacyAccepted, "true");
+  }
+
+  function dismissUsageNotice() {
+    localStorage.setItem(storageKeys.usageReminderAt, String(Date.now()));
+    setShowUsageReminder(false);
+  }
+
+  async function exportUserData() {
+    setDataMessage("");
+    let cloudExport = null;
+    if (isActivated) {
+      const response = await fetch("/api/account?export=1", { headers: sessionHeaders() });
+      if (response.ok) cloudExport = await response.json();
+    }
+    const localState = buildCloudState({
+      messages,
+      memoryItems,
+      notifications,
+      preferences,
+      tasks,
+      livingGame,
+      modelTone,
+      appearance,
+      freeMessagesSent,
+    });
+    const blob = new Blob(
+      [JSON.stringify({
+        formatVersion: 1,
+        exportedAt: new Date().toISOString(),
+        localDeviceState: { profile: userProfile, state: localState, companions: localCompanionData(scope) },
+        cloud: cloudExport,
+      }, null, 2)],
+      { type: "application/json" },
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${productConfig.appName}-陪伴数据.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setDataMessage(cloudExport
+      ? "数据文件已生成，包含云端资料与当前设备记录。"
+      : "数据文件已生成，当前仅包含这台设备上的记录。");
+  }
+
+  async function clearCompanionData() {
+    setCloudReady(false);
+    window.clearTimeout(cloudSaveTimerRef.current);
+    await cloudWriteRef.current;
+    if (isActivated) {
+      const response = await fetch("/api/state", { method: "DELETE", headers: sessionHeaders() });
+      if (!response.ok) {
+        setDataMessage("云端记录暂时无法清空，请稍后再试。");
+        return;
+      }
+    }
+    const keep = new Set([
+      storageKeys.activation,
+      storageKeys.userProfile,
+      storageKeys.privacyAccepted,
+      storageKeys.usageStartedAt,
+      storageKeys.usageReminderAt,
+    ]);
+    Object.values(storageKeys).forEach((key) => {
+      if (!keep.has(key)) localStorage.removeItem(key);
+    });
+    localCompanionData(scope, true);
+    window.location.reload();
+  }
+
+  async function deleteAccount() {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      setDataMessage("再次点击“确认删除账号”才会永久删除云端资料和激活绑定。");
+      return;
+    }
+    if (isActivated) {
+      setCloudReady(false);
+      window.clearTimeout(cloudSaveTimerRef.current);
+      await cloudWriteRef.current;
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+        headers: sessionHeaders(true),
+        body: JSON.stringify({ confirmation: "DELETE" }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setDataMessage(data.error || "账号删除失败，请稍后再试。");
+        return;
+      }
+    }
+    localCompanionData(scope, true);
+    localStorage.removeItem(legacyKeys.userProfile);
+    localStorage.removeItem(legacyKeys.messages);
+    localStorage.removeItem(legacyKeys.memories);
+    Object.values(storageKeys).forEach((key) => localStorage.removeItem(key));
+    window.location.reload();
+  }
+
+  async function submitContentReport(event) {
+    event.preventDefault();
+    if (!isActivated) {
+      setDataMessage("激活后可以提交内容问题，便于我们联系到对应的会话记录。");
+      return;
+    }
+    const detail = reportDraft.trim();
+    if (!detail) return;
+    const response = await fetch("/api/report", {
+      method: "POST",
+      headers: sessionHeaders(true),
+      body: JSON.stringify({ category: "内容问题", detail }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setDataMessage(data.error || "提交失败，请稍后再试。");
+      return;
+    }
+    setReportDraft("");
+    setDataMessage("问题已提交，我们会按记录核查。");
+  }
+
+  function submitAlipayForm(paymentHtml) {
+    const container = document.createElement("div");
+    container.className = "payment-redirect-surface";
+    container.setAttribute("aria-label", "正在跳转支付宝");
+    container.innerHTML = paymentHtml;
+    const form = container.querySelector("form");
+    if (!form) throw new Error("支付宝支付表单无效");
+    const actionHost = new URL(form.action).host;
+    if (!["openapi.alipay.com", "openapi-sandbox.dl.alipaydev.com"].includes(actionHost)) {
+      throw new Error("支付宝支付地址校验失败");
+    }
+    document.body.appendChild(container);
+    form.submit();
+  }
+
+  async function requestActivationPurchase() {
+    if (isPurchasing) return;
+    setIsPurchasing(true);
+    setPurchaseStatus("正在创建安全订单…");
+    try {
+      const response = await fetch("/api/payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Anonymous-Id": getAnonymousId() },
+        body: JSON.stringify({ action: "create" }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      const nextOrder = {
+        orderId: data.orderId,
+        checkoutToken: data.checkoutToken,
+        productId: data.productId,
+        kind: "activation",
+        status: "pending",
+      };
+      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      setPaymentOrder(nextOrder);
+      setPurchaseStatus(`正在前往支付宝，请在收银台确认金额为 ¥${data.amount}。`);
+      submitAlipayForm(data.paymentHtml);
+    } catch (error) {
+      setPurchaseStatus(error.message || "支付宝通道暂时不可用，请稍后再试。");
+      setIsPurchasing(false);
+    }
+  }
+
+  async function requestShopPurchase(item) {
+    if (!item?.productId?.startsWith("heart_shop__") || shopPurchasingId) return;
+    setShopPurchasingId(item.id);
+    setShopPurchaseStatus(`正在为「${item.name}」创建安全订单…`);
+    try {
+      const response = await fetch("/api/payment", {
+        method: "POST",
+        headers: sessionHeaders(true),
+        body: JSON.stringify({ action: "create", productId: item.productId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      const nextOrder = {
+        orderId: data.orderId,
+        checkoutToken: data.checkoutToken,
+        productId: data.productId,
+        itemId: data.itemId,
+        kind: "shop",
+        status: "pending",
+      };
+      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      setPaymentOrder(nextOrder);
+      setShopPurchaseStatus(`正在前往支付宝，请确认「${item.name}」金额为 ¥${data.amount}。`);
+      submitAlipayForm(data.paymentHtml);
+    } catch (error) {
+      setShopPurchaseStatus(error.message || "支付宝通道暂时不可用，请稍后再试。");
+      setShopPurchasingId("");
+    }
+  }
+
+  async function checkPendingPayment(order = paymentOrder, silent = false) {
+    if (!order?.orderId || !order?.checkoutToken || paymentCheckRef.current) return false;
+    paymentCheckRef.current = true;
+    const setStatus = order.kind === "shop" ? setShopPurchaseStatus : setPurchaseStatus;
+    if (!silent) setStatus("正在向支付宝确认支付结果…");
+    try {
+      const params = new URLSearchParams({ order_id: order.orderId, token: order.checkoutToken });
+      if (!silent) params.set("verify", "1");
+      const response = await fetch(`/api/payment?${params}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "订单查询失败");
+      setPaymentOrder((current) => current ? { ...current, status: data.status } : current);
+      if (data.status !== "fulfilled") {
+        setStatus(data.verificationPending
+          ? "支付宝正在确认订单，请稍后再看。"
+          : order.kind === "shop"
+            ? "尚未收到付款结果，完成支付后物品会自动放入“已拥有”。"
+            : "尚未收到付款结果。完成支付后会自动激活。");
+        return false;
+      }
+      if (data.itemId) {
+        const item = livingShopItems.find((entry) => entry.id === data.itemId);
+        if (!item) throw new Error("付款已确认，但商品资料暂时不可用");
+        experienceGift(item);
+        setPaymentOrder(null);
+        setShopPurchasingId("");
+        setShopPurchaseStatus(`「${item.name}」已放入“已拥有”，现在可以随时使用或撤下。`);
+        setLivingView("shop");
+        setActiveTab("smart");
+        window.history.replaceState({}, "", `${window.location.pathname}?tab=smart`);
+        return true;
+      }
+      if (!data.activationCode) throw new Error("付款已确认，但激活码尚未发放");
+      setActivationCode(data.activationCode);
+      setPurchaseStatus("支付成功，正在为你绑定永久陪伴席位…");
+      return redeemActivation(data.activationCode, true);
+    } catch (error) {
+      if (!silent) setStatus(error.message || "暂时无法查询订单，请稍后再试。");
+      return false;
+    } finally {
+      paymentCheckRef.current = false;
+    }
+  }
+
+  async function installWebApp() {
+    const result = await requestPwaInstall();
+    if (result.outcome === "manual") setShowPwaInstallHelp(true);
+  }
+
+  async function redeemActivation(codeOverride = activationCode, fromPayment = false) {
+    const code = String(codeOverride || "").trim();
     if (!code) return;
     try {
       const response = await fetch("/api/activate", {
@@ -770,30 +1635,40 @@ export function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || "激活失败");
-      const nextActivation = { code: code.toUpperCase(), userId: data.userId };
-      setActivation(nextActivation);
-      setRedeemedCode(nextActivation.code);
-      if (data.profile) {
-        setUserProfile(data.profile);
-        setProfileDraft(data.profile);
+      const nextActivation = {
+        code: code.toUpperCase(),
+        userId: data.userId,
+        sessionToken: data.sessionToken,
+        sessionExpiresAt: data.sessionExpiresAt,
+        tier: data.tier || "standard",
+        entitlements: data.entitlements || [],
+        cloudDurable: Boolean(data.cloudDurable),
+      };
+      onAccountChange(nextActivation, data.profile, data.needsProfile !== false, fromPayment ? "支付成功，永久陪伴席位已激活。" : "");
+      if (fromPayment) {
+        localStorage.removeItem(storageKeys.paymentOrder);
+        setPaymentOrder(null);
+        setPurchaseStatus("支付成功，永久陪伴席位已激活。");
       }
-      setShowProfileSetup(data.needsProfile !== false);
+      return true;
     } catch (error) {
       addNotification({ title: "激活失败", text: error.message, tab: "me" });
+      if (fromPayment) setPurchaseStatus(`付款已确认，但自动激活失败：${error.message}`);
+      return false;
     }
   }
 
   async function saveProfileSetup() {
-    if (!activation?.code) return;
+    if (!activation?.sessionToken) return;
     const profile = {
       nickname: profileDraft.nickname?.trim() || "",
       location: profileDraft.location?.trim() || "",
       conversation_style: profileDraft.conversation_style?.trim() || "",
     };
-    const response = await fetch("/api/activate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: activation.code, profile }),
+    const response = await fetch("/api/account", {
+      method: "PATCH",
+      headers: sessionHeaders(true),
+      body: JSON.stringify({ profile }),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -806,9 +1681,9 @@ export function App() {
   }
 
   async function fetchDevices() {
-    if (!activation?.userId) return;
+    if (!activation?.sessionToken) return;
     const response = await fetch("/api/devices", {
-      headers: { "x-user-id": activation.userId },
+      headers: sessionHeaders(),
     });
     const data = await response.json().catch(() => ({}));
     if (response.ok) setDevices(data.devices || []);
@@ -816,10 +1691,10 @@ export function App() {
 
   async function addDevice(event) {
     event.preventDefault();
-    if (!activation?.userId || !deviceDraft.device_name.trim()) return;
+    if (!activation?.sessionToken || !deviceDraft.device_name.trim()) return;
     const response = await fetch("/api/devices", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-user-id": activation.userId },
+      headers: sessionHeaders(true),
       body: JSON.stringify(deviceDraft),
     });
       if (response.ok) {
@@ -829,112 +1704,120 @@ export function App() {
   }
 
   async function renameDevice(device, field, value) {
-    if (!activation?.userId) return;
+    if (!activation?.sessionToken) return;
     const next = { ...device, [field]: value };
     setDevices((current) => current.map((item) => (item.id === device.id ? next : item)));
     await fetch("/api/devices", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "x-user-id": activation.userId },
+      headers: sessionHeaders(true),
       body: JSON.stringify({ id: device.id, [field]: value }),
     });
     await fetchDevices();
   }
 
   async function toggleDevicePower(device) {
-    if (!activation?.userId) return;
+    if (!activation?.sessionToken) return;
     const status = device.status === "on" ? "off" : "on";
     setDevices((current) => current.map((item) => (item.id === device.id ? { ...item, status } : item)));
     await fetch("/api/devices", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "x-user-id": activation.userId },
+      headers: sessionHeaders(true),
       body: JSON.stringify({ id: device.id, status }),
     });
     await fetchDevices();
   }
 
   async function removeDevice(id) {
-    if (!activation?.userId) return;
+    if (!activation?.sessionToken) return;
     await fetch("/api/devices", {
       method: "DELETE",
-      headers: { "Content-Type": "application/json", "x-user-id": activation.userId },
+      headers: sessionHeaders(true),
       body: JSON.stringify({ id }),
     });
     await fetchDevices();
   }
 
-  async function typeAssistantReply(text) {
-    const id = Date.now();
-    const time = nowLabel();
-    const chars = Array.from(text || "我在。你慢慢说。");
-    setMessages((current) => [...current, { id, from: "him", text: "", time }]);
+  useEffect(() => () => pending.current?.abort(), []);
 
-    for (let index = 0; index < chars.length; index += 2) {
-      await wait(28);
-      const nextText = chars.slice(0, index + 2).join("");
-      setMessages((current) =>
-        current.map((message) => (message.id === id ? { ...message, text: nextText } : message)),
-      );
-    }
-  }
-
-  async function sendMessage(forcedText) {
+  async function sendMessage(forcedText, replacingTurn) {
     const text = (forcedText ?? draft).trim();
-    if (!text || isReplying) return;
+    if (!text || pending.current || restoring) return;
+    const candidate = memoryRequest(text);
+    if (candidate) {
+      setDraft("");
+      setProposal(candidate.blocked ? null : candidate);
+      setNotice(candidate.blocked ? "未保存。仅支持明确的日常饮品、音乐、颜色和活动偏好。" : "");
+      return;
+    }
     if (!isActivated && freeMessagesSent >= 10) {
-      setMessages((current) => [
-        ...current,
-        { from: "system", text: "功能受限，不可用。首页免费对话已用完，请先在「我的」输入激活码。", time: nowLabel() },
-      ]);
+      setNotice("首页免费对话已用完，请先在「我的」输入激活码。");
       return;
     }
 
-    const outgoing = { from: "me", text, time: nowLabel() };
-    const nextMessages = [...messages, outgoing];
+    const controller = new AbortController();
+    pending.current = controller;
+    setProposal(null);
+    setNotice("");
+    setRetry(null);
+    const turnId = replacingTurn || crypto.randomUUID();
+    const outgoing = { turnId, from: "me", text, time: nowLabel(), unconfirmed: true };
     setModelTone(inferModelTone(text, mood));
-    setMessages(nextMessages);
-    rememberMessage(text);
+    if (!replacingTurn) setMessages(current => [...current, outgoing]);
     setDraft("");
     setShowTools(false);
     setShowEmoji(false);
+    setProgressReply("");
     setIsReplying(true);
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: nextMessages
-            .filter((message) => message.from === "me" || message.from === "him")
-            .slice(-12)
-            .map((message) => ({
-              role: message.from === "him" ? "assistant" : "user",
-              content: message.text,
-            })),
-          preferences,
-          userId: activation?.userId,
-          profile: userProfile,
-          devices,
-        }),
+      const data = await requestChat({
+        messages: chatMessages(messages, text),
+        characterId: character.id,
+        memory: recallPreference(memoryKey, text),
+        preferences,
+        profile: userProfile,
+        devices,
+        livingContext: livingGame,
+      }, {
+        headers: { ...sessionHeaders(true), "X-Anonymous-Id": getAnonymousId() },
+        signal: controller.signal,
+        onProgress: setProgressReply,
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || "DeepSeek request failed");
-      if (Array.isArray(data.devices)) {
-        setDevices(data.devices);
-      } else if (isActivated) {
-        await fetchDevices();
-      }
+      if (Array.isArray(data.devices)) setDevices(data.devices);
+      else if (isActivated) void fetchDevices();
       setModelTone(inferModelTone(data.reply, mood));
-      await typeAssistantReply(data.reply);
-      if (!isActivated) setFreeMessagesSent((count) => count + 1);
-    } catch (error) {
-      console.error(error);
-      setMessages((current) => [
-        ...current,
-        { from: "system", text: `DeepSeek 未连接：${error.message}`, time: nowLabel() },
+      setMessages(current => [
+        ...current.map(message => message.turnId === turnId ? { ...message, unconfirmed: Boolean(data.safety) } : message),
+        { turnId, from: "him", text: data.reply, time: nowLabel(), unconfirmed: Boolean(data.safety), safety: Boolean(data.safety) },
       ]);
+      if (data.fixture === true && Number.isFinite(data.remaining) && Number.isFinite(data.limit)) {
+        setFixtureQuota({ remaining: data.remaining, limit: data.limit });
+      }
+      if (!isActivated && Number.isFinite(data.anonymousRemaining)) {
+        setFreeMessagesSent(Math.max(0, 10 - data.anonymousRemaining));
+      }
+      const progressKey = ritualKey + ":progress";
+      const progress = readLocal(progressKey, null);
+      if (progress?.enabled && !data.safety) {
+        writeLocal(progressKey, { ...progress, count: (progress.count || 0) + 1 });
+        window.dispatchEvent(new window.Event("companion-progress"));
+      }
+    } catch (error) {
+      setNotice(chatErrorMessage(error));
+      if (error.code === "ANONYMOUS_LIMIT_REACHED") setFreeMessagesSent(10);
+      else setRetry({ text, turnId });
     } finally {
+      pending.current = null;
+      setProgressReply("");
       setIsReplying(false);
     }
+  }
+
+  function startNewConversation() {
+    if (pending.current) return;
+    setMessages(current => [...current, { from: "system", text: "已开始新对话。", boundary: true, time: nowLabel() }]);
+    setRetry(null);
+    setNotice("");
   }
 
   function chooseEmoji(emoji) {
@@ -954,12 +1837,33 @@ export function App() {
     window.setTimeout(() => setActionEffect(null), 3400);
   }
 
+  function triggerHomePortraitResponse() {
+    if (!backgroundMusicMuted) homeAudioRef.current?.play().catch(() => {});
+    window.clearTimeout(homePortraitTimerRef.current);
+    setHomePortraitResponding(false);
+    window.requestAnimationFrame(() => setHomePortraitResponding(true));
+    homePortraitTimerRef.current = window.setTimeout(() => setHomePortraitResponding(false), 950);
+  }
+
+  function toggleBackgroundMusic() {
+    const nextMuted = !backgroundMusicMuted;
+    localStorage.setItem(backgroundMusicStorageKey, String(nextMuted));
+    setBackgroundMusicMuted(nextMuted);
+    if (!nextMuted) window.requestAnimationFrame(() => homeAudioRef.current?.play().catch(() => {}));
+  }
+
+  function handleHomePortraitKeyDown(event) {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    triggerHomePortraitResponse();
+  }
+
   return (
     <main className="app-shell">
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
-            <img src="/assets/model-noble-warm.png" alt={`${companionName} 头像`} />
+            <img src={portrait} alt={`${companionName} 头像`} />
             <span className="presence-dot" aria-label="在线" />
           </div>
 
@@ -988,12 +1892,58 @@ export function App() {
           </div>
         </header>
 
+        <div className="companion-controls">
+          <label>角色 <select aria-label="切换角色" value={character.id} disabled={isReplying} onChange={event => switchCompanion(event.target.value)}>
+            <option value="nanyu">{nanyuName}</option><option value="chiyan">迟砚</option>
+          </select></label>
+          <details>
+            <summary>换装与场景</summary>
+            <label>换装 <select aria-label="换装" value={appearanceState.key} onChange={event => setAppearance(event.target.value)}>
+              {outfits.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+            </select></label>
+            <label>场景 <select aria-label="场景" value={scene} onChange={event => setScene(event.target.value)}>
+              <option value="auto">随时间变化</option><option value="day">日光客厅</option><option value="night">夜色室内</option>
+            </select></label>
+            <button type="button" onClick={() => { setAppearance(initialLook(character.id)); setScene("auto"); }}>恢复默认</button>
+          </details>
+          <p>{character.intro} · AI 虚构角色</p>
+        </div>
         <section
-          className={`model-stage model-${modelState.tone} appearance-${appearanceState.key}`}
-          aria-label={`模型状态：${modelState.label}`}
+          className={`model-stage ${isNanyu ? "" : "chiyan-stage"} model-${modelState.tone} appearance-${appearanceState.key} scene-${homeTimePhase} weather-${homeWeather} ${homePortraitResponding ? "is-responding" : ""}`}
+          aria-label={`${companionName}正在${modelState.label}，点击与他互动`}
+          data-home-character={homeCharacter}
+          data-home-scene={homeTimePhase}
+          data-home-weather={homeWeather}
+          onClick={triggerHomePortraitResponse}
+          onKeyDown={handleHomePortraitKeyDown}
+          role="button"
+          tabIndex="0"
         >
-          <img src={displayModelSrc} alt={`${companionName} 模型：${modelState.label}`} />
+          <img key={homeSceneSrc} className="home-scene-background" src={homeSceneSrc} alt="" aria-hidden="true" />
+          <span className="home-weather-layer" aria-hidden="true" />
+          <span className="home-character-shadow" aria-hidden="true" />
+          <img
+            key={homeCharacterSrc}
+            className="home-scene-character"
+            src={homeCharacterSrc}
+            alt={`${companionName}：${modelState.label}`}
+          />
+          <span className="home-scene-light" aria-hidden="true" />
         </section>
+        <audio
+          ref={homeAudioRef}
+          preload="metadata"
+          onEnded={() => setHomePlaylistIndex((current) => getRandomPlaylistIndex(livingAudioTracks.length, current))}
+        />
+        <button
+          className="home-bgm-button"
+          type="button"
+          onClick={toggleBackgroundMusic}
+          aria-label={backgroundMusicMuted ? "播放首页背景音乐" : "静音首页背景音乐"}
+          title={backgroundMusicMuted ? "播放背景音乐" : "静音背景音乐"}
+        >
+          {backgroundMusicMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
 
         <section className="today-panel" aria-labelledby="today-title">
           <div className="section-title">
@@ -1008,6 +1958,7 @@ export function App() {
                   <div className={`message ${message.from}`} key={`${message.time}-${index}`}>
                     <p>{message.text}</p>
                     <span>{message.time}</span>
+                    {feedbackButtons(message)}
                     {message.type === "mood" && (
                       <div className="chat-mood-options" role="group" aria-label="聊天内选择心情">
                         {moods.map((item, moodIndex) => (
@@ -1025,9 +1976,9 @@ export function App() {
                     )}
                   </div>
                 ))}
-                {isReplying && messages.at(-1)?.from !== "him" && (
+                {isReplying && (
                   <div className="message him typing">
-                    <p>他正在回复...</p>
+                    <p role="status">{progressReply || "正在回复…"}</p>
                   </div>
                 )}
               </div>
@@ -1037,6 +1988,20 @@ export function App() {
               </button>
             </div>
 
+            <div className="companion-chat-tools">
+              <button type="button" disabled={isReplying} onClick={startNewConversation}>新对话</button>
+              {!isActivated && <p role="status">{fixtureQuota
+                ? `本地模拟 · 剩余 ${fixtureQuota.remaining} / ${fixtureQuota.limit} · 24 小时重置`
+                : `免费对话剩余 ${Math.max(0, 10 - freeMessagesSent)} / 10`}</p>}
+              <MemoryProposal key={memoryKey + (proposal?.text || "")} proposal={proposal} memoryKey={memoryKey}
+                onClose={message => { setProposal(null); setNotice(message); }} />
+              {notice && <p role="status">{notice}</p>}
+              {retry && <div>
+                <p>结果未确认。如涉及设备操作，请先核对设备状态。</p>
+                <button type="button" onClick={() => sendMessage(retry.text, retry.turnId)}>手动重试</button>
+              </div>}
+              <Ritual key={ritualKey} settingsKey={ritualKey} memoryKey={memoryKey} active={activeTab === "home"} busy={isReplying} />
+            </div>
             <div className="mood-check">
               <h2>情绪 check-in</h2>
               <div className={`mood-orb ${activeMood.tone}`}>
@@ -1086,14 +2051,21 @@ export function App() {
           >
             记忆时间线
           </button>
+          {["story", "checkin", "voice"].map((view, index) => <button type="button" key={view}
+            className={recordView === view ? "active" : ""} onClick={() => setRecordView(view)}>
+            {["分支故事", "状态打卡", "模拟语音"][index]}
+          </button>)}
         </div>
 
         <div className={`content-grid record-${recordView}`}>
+          {activeTab === "record" && <CompanionFeatures key={memoryKey + ":" + recordView}
+            view={recordView} memoryKey={memoryKey} journalKey={roleKey("journal")} companionName={companionName}
+            onClose={() => setRecordView("memory")} />}
           <section className="surface memory" aria-labelledby="memory-title">
             <div className="section-heading">
               <div>
                 <span className="title-mark" />
-                <h2 id="memory-title">记忆时间线</h2>
+                <h2 id="memory-title">活动记录</h2>
               </div>
               <button className="tiny-link" type="button">
                 全部
@@ -1202,11 +2174,18 @@ export function App() {
           onCloseMission={() => setLivingMissionOpen(false)}
           onViewChange={changeLivingView}
           onPreviewGift={previewLivingItem}
-          onExperienceGift={experienceGift}
+          onPurchaseItem={requestShopPurchase}
+          onToggleOwnedItem={toggleOwnedLivingItem}
           onCompleteMiniGame={completeLivingMiniGame}
           onSelectOwnedOutfit={selectOwnedOutfit}
           onCarePlant={careForLivingPlant}
+          onRenamePlant={renameLivingPlant}
           onOpenPremium={openPremiumPanel}
+          shopPurchasingId={shopPurchasingId}
+          shopPurchaseStatus={shopPurchaseStatus}
+          musicMuted={backgroundMusicMuted}
+          onToggleMusic={toggleBackgroundMusic}
+          active={activeTab === "smart" && isActivated}
         />
 
         <details className="surface smart-home living-device-tools">
@@ -1340,7 +2319,7 @@ export function App() {
             onChange={(event) => setDraft(event.target.value)}
             placeholder={isReplying ? "等他回复中..." : "有什么想对他说..."}
             aria-label={`输入给${companionName}的消息`}
-            disabled={isReplying}
+            disabled={isReplying || restoring}
           />
           <button
             className="icon-button"
@@ -1362,22 +2341,98 @@ export function App() {
               ))}
             </div>
           )}
-          <button className="send-button" type="submit" aria-label="发送" disabled={isReplying}>
-            <Send size={22} />
-          </button>
+          {isReplying
+            ? <button className="send-button" type="button" aria-label="停止接收" onClick={() => pending.current?.abort()}>停止</button>
+            : <button className="send-button" type="submit" aria-label="发送" disabled={restoring || (!isActivated && freeMessagesSent >= 10)}>
+              <Send size={22} />
+            </button>}
         </form>
 
         <section className="surface personal-center" aria-labelledby="personal-title">
+          {!isActivated && (
+            <>
+              <section className="activation-offer" aria-label="购买激活码">
+                <div className="activation-offer-heading">
+                  <div>
+                    <p className="profile-kicker">专属陪伴通行证</p>
+                    <h2>购买激活码</h2>
+                  </div>
+                  <div className="activation-price" aria-label="售价五元一个">
+                    <strong><span>¥</span>5</strong>
+                    <small>/ 个</small>
+                  </div>
+                </div>
+                <p className="activation-offer-summary">一次购买，永久使用</p>
+                <ul className="activation-offer-benefits">
+                  <li><Check size={16} />不限次数陪伴对话</li>
+                  <li><Check size={16} />记录与记忆时间线</li>
+                  <li><Check size={16} />解锁共同生活内容</li>
+                </ul>
+                <button
+                  className="primary-button activation-purchase-button"
+                  type="button"
+                  onClick={requestActivationPurchase}
+                  disabled={isPurchasing}
+                  aria-busy={isPurchasing}
+                >
+                  <CreditCard size={18} />
+                  {isPurchasing ? "正在前往支付宝" : "支付宝安全支付"}
+                </button>
+                <p className="activation-purchase-status" role="status">
+                  {purchaseStatus || "付款完成后自动发放并绑定激活码，无需发送截图。"}
+                </p>
+                {paymentOrder?.status === "pending" && (
+                  <button className="payment-query-button" type="button" onClick={() => checkPendingPayment(paymentOrder)}>
+                    已完成支付？查询订单
+                    <ChevronRight size={15} />
+                  </button>
+                )}
+              </section>
+
+              <form
+                className="redeem-box purchase-redeem"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  redeemActivation();
+                }}
+              >
+                <label htmlFor="activation-code">已有激活码</label>
+                <div className="redeem-row">
+                  <input
+                    id="activation-code"
+                    value={activationCode}
+                    onChange={(event) => setActivationCode(event.target.value)}
+                    placeholder="输入你的专属激活码"
+                  />
+                  <button className="primary-button" type="submit">
+                    兑换
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+
           <div className="profile-card">
             <div className="profile-avatar">
-              <img src="/assets/model-noble-warm.png" alt={`${companionName} 头像`} />
+              <img src={portrait} alt={`${companionName} 头像`} />
             </div>
             <div>
               <p className="profile-kicker">一对一陪伴服务</p>
               <h2 id="personal-title">个人中心</h2>
-              <span>{redeemedCode ? "已激活专属席位" : "等待激活码绑定"}</span>
+              <span>{isActivated ? "已激活专属席位" : "等待激活码绑定"}</span>
             </div>
           </div>
+
+          {pwaInstallState !== "installed" && (
+            <button className="pwa-install-row" type="button" onClick={installWebApp} aria-label="安装网页版应用">
+              <span className="pwa-install-icon"><Smartphone size={21} /></span>
+              <span>
+                <strong>安装到手机</strong>
+                <small>从桌面直接打开，体验更完整</small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          )}
 
           <div className="profile-actions" aria-label="个人功能">
             <button
@@ -1405,6 +2460,14 @@ export function App() {
               <Heart size={18} />
               <span>高级版</span>
             </button>
+            <button
+              className={profilePanel === "data" ? "active" : ""}
+              type="button"
+              onClick={() => setProfilePanel((panel) => (panel === "data" ? null : "data"))}
+            >
+              <ShieldCheck size={18} />
+              <span>数据</span>
+            </button>
           </div>
 
           {profilePanel === "preferences" && (
@@ -1425,7 +2488,7 @@ export function App() {
               </div>
               <h3>首页形象</h3>
               <div className="appearance-grid">
-                {appearanceOptions.map((option) => (
+                {outfits.map((option) => (
                   <button
                     className={appearance === option.key ? "appearance-option active" : "appearance-option"}
                     key={option.key}
@@ -1504,7 +2567,85 @@ export function App() {
             </section>
           )}
 
-          {isActivated ? (
+          {profilePanel === "data" && (
+            <section className="data-center-panel" aria-label="安全与数据" data-data-center>
+              <span className="profile-kicker">安全与数据</span>
+              <h3>你的记录，由你决定去留。</h3>
+              <div className="data-status-list">
+                <p>
+                  <ShieldCheck size={17} />
+                  <span><strong>AI 身份已标识</strong><small>{productConfig.modelDisclosure}</small></span>
+                </p>
+                <p>
+                  <ShieldCheck size={17} />
+                  <span><strong>{activation?.cloudDurable ? "云端持久同步已开启" : "当前保存在本机"}</strong><small>{activation?.cloudDurable ? "换设备后可恢复已同步记录" : "配置正式数据库后开放跨设备恢复"}</small></span>
+                </p>
+              </div>
+              <div className="data-control-grid">
+                <button className="secondary-button" type="button" onClick={exportUserData} data-export-data>
+                  导出我的数据
+                </button>
+                <button className="secondary-button" type="button" onClick={clearCompanionData} data-clear-data>
+                  清空陪伴记录
+                </button>
+              </div>
+              {isActivated && (
+                <section className="session-management" aria-labelledby="session-management-title">
+                  <div className="session-management-heading">
+                    <span>
+                      <Smartphone size={17} />
+                      <strong id="session-management-title">登录设备</strong>
+                    </span>
+                    <button type="button" className="session-logout" onClick={logoutCurrentSession}>
+                      <LogOut size={15} />
+                      退出当前账号
+                    </button>
+                  </div>
+                  <div className="session-list">
+                    {accountSessions.map((session) => (
+                      <div className="session-row" key={session.id}>
+                        <Smartphone size={16} aria-hidden="true" />
+                        <span>
+                          <strong>{session.deviceLabel}{session.current ? " · 当前设备" : ""}</strong>
+                          <small>最近使用 {new Date(session.lastUsedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => revokeAccountSession(session)}
+                          aria-label={`退出${session.deviceLabel}会话`}
+                          title="退出此会话"
+                        >
+                          <LogOut size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <form className="report-form" onSubmit={submitContentReport}>
+                <label htmlFor="content-report">内容问题与举报</label>
+                <textarea
+                  id="content-report"
+                  value={reportDraft}
+                  onChange={(event) => setReportDraft(event.target.value)}
+                  placeholder="描述不准确、冒犯或不安全的回复"
+                  maxLength={2000}
+                />
+                <button className="secondary-button" type="submit">提交问题</button>
+              </form>
+              <button
+                className={confirmDelete ? "danger-button confirming" : "danger-button"}
+                type="button"
+                onClick={deleteAccount}
+                data-delete-account
+              >
+                {confirmDelete ? "确认删除账号" : "删除账号与全部云端数据"}
+              </button>
+              {dataMessage && <p className="data-message" role="status">{dataMessage}</p>}
+            </section>
+          )}
+
+          {isActivated && (
             <section className="redeem-box activation-bound" aria-label="已绑定激活码">
               <label>激活码</label>
               <div className="activation-code-row">
@@ -1520,28 +2661,6 @@ export function App() {
               </div>
               <p>专属陪伴契约已激活。</p>
             </section>
-          ) : (
-            <form
-              className="redeem-box"
-              onSubmit={(event) => {
-                event.preventDefault();
-                redeemActivation();
-              }}
-            >
-              <label htmlFor="activation-code">激活码兑换</label>
-              <div className="redeem-row">
-                <input
-                  id="activation-code"
-                  value={activationCode}
-                  onChange={(event) => setActivationCode(event.target.value)}
-                  placeholder="输入你的专属激活码"
-                />
-                <button className="primary-button" type="submit">
-                  兑换
-                </button>
-              </div>
-              <p>激活属于你的专属陪伴契约。</p>
-            </form>
           )}
         </section>
 
@@ -1561,6 +2680,71 @@ export function App() {
             );
           })}
         </nav>
+
+        {!privacyAccepted && (
+          <div className="modal-backdrop consent-backdrop" role="presentation">
+            <section className="consent-modal" role="dialog" aria-modal="true" aria-labelledby="consent-title" data-privacy-consent>
+              <div className="consent-mark"><ShieldCheck size={26} /></div>
+              <span className="profile-kicker">开始之前</span>
+              <h2 id="consent-title">这是 AI 陪伴，不是真人。</h2>
+              <p>对话由 {productConfig.modelDisclosure} 生成，可能出现错误。请不要输入身份证号、银行卡、精确住址等敏感信息。</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={privacyChecks.ai}
+                  onChange={(event) => setPrivacyChecks((current) => ({ ...current, ai: event.target.checked }))}
+                />
+                <span>我知道正在与 AI 互动，不把回复当作医疗、法律或财务结论。</span>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={privacyChecks.data}
+                  onChange={(event) => setPrivacyChecks((current) => ({ ...current, data: event.target.checked }))}
+                />
+                <span>我同意保存必要的对话与偏好，并可随时在“我的 · 数据”中导出或删除。</span>
+              </label>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!privacyChecks.ai || !privacyChecks.data}
+                onClick={acceptPrivacyNotice}
+                data-privacy-continue
+              >
+                同意并进入
+              </button>
+            </section>
+          </div>
+        )}
+
+        {showUsageReminder && privacyAccepted && (
+          <div className="modal-backdrop usage-backdrop" role="presentation">
+            <section className="usage-modal" role="dialog" aria-modal="true" aria-label="理性使用提醒" data-usage-reminder>
+              <Moon size={30} />
+              <h2>先把目光还给现实一会儿</h2>
+              <p>你已经连续陪伴了一段时间。起来喝口水、看看远处，或和现实中的朋友说句话，再回来也不迟。</p>
+              <button className="primary-button" type="button" onClick={dismissUsageNotice}>我去休息一下</button>
+            </section>
+          </div>
+        )}
+
+        {showPwaInstallHelp && (
+          <div className="modal-backdrop" role="presentation">
+            <section className="confirm-modal pwa-install-modal" role="dialog" aria-modal="true" aria-label="安装网页版应用">
+              <button className="modal-close" type="button" onClick={() => setShowPwaInstallHelp(false)} aria-label="关闭">
+                <X size={22} />
+              </button>
+              <Smartphone size={38} />
+              <h2>安装到手机</h2>
+              <p>
+                {pwaInstallState === "manual-ios"
+                  ? "请使用 Safari 打开，点击分享按钮，再选择“添加到主屏幕”。"
+                  : "请打开浏览器菜单，选择“安装应用”或“添加到主屏幕”。"}
+              </p>
+              <button className="primary-button" type="button" onClick={() => setShowPwaInstallHelp(false)}>知道了</button>
+            </section>
+          </div>
+        )}
 
         {pendingScene && (
           <div className="modal-backdrop" role="presentation">

@@ -1,0 +1,28 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/record/index",
+    "pages/living/index",
+    "pages/me/index"
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "backgroundColor": "#f7f2f4",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#7d7885",
+    "selectedColor": "#744d91",
+    "backgroundColor": "#fffaf7",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/home/index", "text": "首页" },
+      { "pagePath": "pages/record/index", "text": "记录" },
+      { "pagePath": "pages/living/index", "text": "共同生活" },
+      { "pagePath": "pages/me/index", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

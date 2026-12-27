@@ -1,0 +1,84 @@
+<view class="home-page">
+  <view
+    class="portrait-stage scene-{{scenePhase}} weather-{{weather}} {{portraitResponding ? 'is-responding' : ''}}"
+    bindtap="respondToPortrait"
+    aria-role="button"
+    aria-label="{{companionName}}正在陪着你，轻触与他互动"
+  >
+    <image class="home-scene-background" src="{{sceneImage}}" mode="aspectFill" />
+    <view class="home-weather-layer"></view>
+    <view class="home-character-shadow"></view>
+    <image class="home-scene-character" src="{{characterImage}}" mode="aspectFit" />
+    <view class="home-scene-light"></view>
+    <view class="portrait-scrim"></view>
+  </view>
+
+  <view class="conversation-sheet">
+    <view class="sheet-title">
+      <view class="title-mark"></view>
+      <text>今日与他</text>
+    </view>
+    <scroll-view class="message-list" scroll-y="true" scroll-with-animation="true" scroll-into-view="{{scrollTarget}}">
+      <view
+        wx:for="{{messages}}"
+        wx:key="id"
+        id="message-{{item.id}}"
+        class="message message-{{item.from}}"
+      >
+        <text>{{item.text}}</text>
+        <text class="message-time">{{item.time}}</text>
+      </view>
+      <view wx:if="{{typing}}" class="typing-indicator">正在回应你...</view>
+    </scroll-view>
+  </view>
+
+  <view wx:if="{{extrasOpen}}" class="extras-panel surface">
+    <view class="comfort-grid">
+      <button
+        wx:for="{{comfortActions}}"
+        wx:key="key"
+        class="comfort-action"
+        data-action="{{item.key}}"
+        bindtap="triggerComfortAction"
+      >{{item.label}}</button>
+    </view>
+    <view class="emoji-grid">
+      <button
+        wx:for="{{emojiOptions}}"
+        wx:key="*this"
+        class="emoji-option"
+        data-emoji="{{item}}"
+        bindtap="appendEmoji"
+      >{{item}}</button>
+    </view>
+  </view>
+
+  <view class="composer safe-bottom">
+    <button class="extras-button" bindtap="toggleExtras" aria-label="更多互动">＋</button>
+    <input
+      class="composer-input"
+      value="{{draft}}"
+      placeholder="有什么想对他说..."
+      confirm-type="send"
+      maxlength="1600"
+      bindinput="updateDraft"
+      bindconfirm="sendMessage"
+      disabled="{{typing}}"
+    />
+    <button class="send-button" bindtap="sendMessage" disabled="{{typing || !draft}}">发送</button>
+  </view>
+
+  <view wx:if="{{actionEffect}}" class="action-layer action-{{actionEffect.key}}">
+    <view class="action-glow"></view>
+    <image class="chibi-action-image" src="{{actionEffect.image}}" mode="aspectFit" />
+  </view>
+
+  <view wx:if="{{!noticeAccepted}}" class="notice-backdrop">
+    <view class="notice-card surface">
+      <text class="notice-kicker">开始之前</text>
+      <text class="notice-title">这是 AI 陪伴，不是真人</text>
+      <text class="notice-copy">回复可能出现错误。请勿输入身份证、银行卡、精确住址等敏感信息，也不要把回复当作医疗、法律或财务结论。</text>
+      <button class="primary-button" bindtap="acceptNotice">我知道了</button>
+    </view>
+  </view>
+</view>

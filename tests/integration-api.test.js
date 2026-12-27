@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
+import test from "node:test";
+
+const path = join(tmpdir(), `yiban-integration-${process.pid}.json`);
+process.env.AI_COMPANION_STORE_PATH = path;
+process.env.ACTIVATION_CODES = "INTEGRATION-A,INTEGRATION-B";
+process.env.DEEPSEEK_API_KEY = "mock-only";
+process.env.SESSION_SECRET = "integration-local-test-secret-over-32-characters";
+delete process.env.SUPABASE_URL;
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+const chat = (await import("../api/chat.js")).default;
+const activate = (await import("../api/activate.js")).default;
+const session = (await import("../api/session.js")).default;
+const state = (await import("../api/state.js")).default;
+const { readStore } = await import("../server/models/jsonStore.js");
+
+test.after(() => rm(path, { force: true }));
+
+async function invoke(handler, body, headers = {}, method = "POST") {
+  const response = { code: 200, data: null, wire: "", headers: {} };
+  const res = {
+    status(code) { response.code = code; return this; },
+    json(value) { response.data = value; return this; },
+    setHeader(name, value) { response.headers[name.toLowerCase()] = value; },
+    write(chunk) { response.wire += chunk; return true; },
+    end(chunk = "") { response.wire += chunk; },
+    get headersSent() { return Boolean(response.wire); },
+  };
+  await handler({ method, body, headers }, res);
+  return response;
+}
+
+function message(content, extra = {}) {
+  return { messages: [{ role: "user", content }], ...extra };
+}
+
+test("authenticated session identity cannot be replaced by a client-supplied userId", async t => {
+  const seen = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.match(String(url), /api.deepseek.com/);
+    seen.push(JSON.parse(options.body).messages);
+    return Response.json({ choices: [{ message: { content: "在听你说。" } }] });
+  });
+  const first = await invoke(activate, { code: "INTEGRATION-A" });
+  const second = await invoke(activate, { code: "INTEGRATION-B" });
+  assert.equal(first.code, 200);
+  assert.equal(second.code, 200);
+  const auth = { authorization: "Bearer " + first.data.sessionToken };
+  const verified = await invoke(session, null, auth, "GET");
+  assert.equal(verified.data.userId, first.data.userId);
+  const attempted = await invoke(chat, message("你好", { userId: second.data.userId, characterId: "chiyan",
+    memory: "我喜欢咖啡", profile: { nickname: "未经认证的名称" } }), auth);
+  assert.equal(attempted.code, 200);
+  assert.equal(attempted.data.reply, "在听你说。");
+  assert.match(seen[0][0].content, /迟砚/);
+  assert.doesNotMatch(seen[0][0].content, /未经认证的名称/);
+  assert.deepEqual(seen[0].slice(-1), [{ role: "user", content: "你好" }]);
+
+  const nanyu = await invoke(chat, message("你好", { userId: second.data.userId, characterId: "invalid" }), auth);
+  assert.equal(nanyu.code, 200);
+  assert.match(seen[1][0].content, /南屿/);
+  assert.equal(nanyu.data.rateRemaining, attempted.data.rateRemaining - 1);
+  const other = await invoke(chat, message("你好", { userId: first.data.userId }), {
+    authorization: "Bearer " + second.data.sessionToken,
+  });
+  assert.equal(other.code, 200);
+  assert.equal(other.data.rateRemaining, attempted.data.rateRemaining);
+  assert.equal((await readStore()).userStates.length, 0);
+});
+
+test("JSON and SSE return the same verified safety reply without upstream requests", async t => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Model must not be called for direct emergency guidance");
+  });
+  const input = message("狗吃了药我吞了老鼠药");
+  const headers = { "x-anonymous-id": crypto.randomUUID(), "user-agent": "local test" };
+  const old = await invoke(chat, input, headers);
+  const stream = await invoke(chat, input, { ...headers, accept: "text/event-stream" });
+  assert.equal(old.code, 200);
+  assert.match(old.data.reply, /^请现在联系当地急救[\s\S]*请马上联系急诊兽医/);
+  assert.match(stream.headers["content-type"], /text\/event-stream/);
+  const frames = stream.wire.trim().split(/\n\n/);
+  const events = frames.map(frame => JSON.parse(frame.slice("data: ".length)));
+  assert.equal(events.at(-1).reply, old.data.reply);
+  assert.equal(events.slice(0, -1).map(event => event.delta).join(""), old.data.reply);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("state writes remain bound to active sessions, with legacy chat fields accepted", async () => {
+  const first = await invoke(activate, { code: "INTEGRATION-A" });
+  const second = await invoke(activate, { code: "INTEGRATION-B" });
+  const body = { state: { messages: [{ from: "me", text: "合成消息", time: "12:00",
+    turnId: crypto.randomUUID(), unconfirmed: true }], livingGame: { activeRoom: "living" }, tasks: [] },
+  userId: second.data.userId };
+  const firstToken = { authorization: "Bearer " + first.data.sessionToken };
+  assert.equal((await invoke(state, body, firstToken, "PUT")).code, 200);
+  const storedFirst = await invoke(state, null, firstToken, "GET");
+  const storedSecond = await invoke(state, null, { authorization: "Bearer " + second.data.sessionToken }, "GET");
+  assert.equal(storedFirst.data.state.messages[0].unconfirmed, true);
+  assert.equal(storedFirst.data.state.messages[0].text, "合成消息");
+  assert.equal(storedSecond.data.state, null);
+  assert.equal((await invoke(state, body, {}, "PUT")).code, 401);
+});

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   BedDouble,
   Check,
@@ -8,20 +9,29 @@ import {
   Flower2,
   Gift,
   Home,
-  Lamp,
   Leaf,
   MapPin,
-  MessageCircle,
   Music2,
   Palette,
   Scissors,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { ClickSpark } from "./ClickSpark.jsx";
 import { LivingMiniGame } from "./LivingMiniGame.jsx";
+import { productConfig } from "./productConfig.js";
+import {
+  backgroundMusicVolume,
+  balconyAudioTrack,
+  getLivingAudioTrack,
+  getRandomPlaylistIndex,
+  livingAudioTracks,
+} from "./livingAudio.js";
 import {
   getHouseTimePhase,
+  getPlantCareAvailability,
   getPlantStage,
   houseRooms,
   livingShopItems,
@@ -68,6 +78,24 @@ const roomPoseAssets = {
   bedroom: "/assets/living-pose-bedroom.png",
 };
 
+const outfitPoseAssets = {
+  "moon-coat": Object.fromEntries(Object.keys(roomPoseAssets).map((room) => [room, `/assets/living-pose-moon-${room}.png`])),
+  "silver-hairpin": Object.fromEntries(Object.keys(roomPoseAssets).map((room) => [room, `/assets/living-pose-hairpin-${room}.png`])),
+  "evening-suit": Object.fromEntries(Object.keys(roomPoseAssets).map((room) => [room, `/assets/living-pose-evening-${room}.png`])),
+};
+
+const plantStageAssets = Object.fromEntries(
+  ["sprout", "leaf", "bud", "bloom"].map((stage) => [stage, `/assets/shared-flower-${stage}.png`]),
+);
+
+const scenePropAssets = {
+  "white-roses": "/assets/living-scene-white-roses.png",
+  "music-box": "/assets/living-scene-music-box.png",
+  "ink-pen": "/assets/living-scene-ink-pen.png",
+  "window-lamp": "/assets/living-scene-window-lamp.png",
+  "reading-chair": "/assets/living-scene-reading-chair.png",
+};
+
 const shopCategories = ["外观", "礼物", "布置"];
 
 const defaultOutfit = {
@@ -76,11 +104,20 @@ const defaultOutfit = {
   detail: "他在小屋里最常穿的那一套。",
 };
 
-function itemActionLabel(item, active) {
-  if (active) return "已在小屋中";
-  if (item.category === "外观") return "换上看看";
-  if (item.category === "礼物") return "送给他";
-  return "布置小屋";
+function itemActionLabel(item, active, owned) {
+  if (active) return item.category === "外观" ? "换回日常装" : "撤下";
+  if (owned) return item.category === "外观" ? "重新换上" : "重新摆上";
+  return `支付宝购买 ${item.price}`;
+}
+
+function playRoomMusic(audio, track) {
+  if (audio.getAttribute("src") !== track) {
+    audio.src = track;
+    audio.loop = track === balconyAudioTrack;
+  }
+  audio.volume = backgroundMusicVolume;
+  audio.muted = false;
+  if (audio.paused) audio.play().catch(() => {});
 }
 
 export function LivingGamePanel({
@@ -99,16 +136,28 @@ export function LivingGamePanel({
   onCloseMission,
   onViewChange,
   onPreviewGift,
-  onExperienceGift,
+  onPurchaseItem,
+  onToggleOwnedItem,
   onCompleteMiniGame,
   onSelectOwnedOutfit,
   onCarePlant,
+  onRenamePlant,
   onOpenPremium,
+  shopPurchasingId = "",
+  shopPurchaseStatus = "",
+  musicMuted = false,
+  onToggleMusic = () => {},
+  active = true,
 }) {
   const [closetOpen, setClosetOpen] = useState(false);
+  const [ownedOpen, setOwnedOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
   const [plantFeedback, setPlantFeedback] = useState("它记得你们每一次靠近。");
+  const [plantNameDraft, setPlantNameDraft] = useState(livingGame.plant?.name || sharedFlower.name);
+  const [playlistIndex, setPlaylistIndex] = useState(() => getRandomPlaylistIndex());
   const [timePhase, setTimePhase] = useState(() => getHouseTimePhase());
+  const audioRef = useRef(null);
+  const sceneLoading = active ? "eager" : "lazy";
   const activeRoom = houseRooms.find((room) => room.id === livingGame.activeRoom) || houseRooms[0];
   const RoomIcon = roomIcons[activeRoom.id];
   const CategoryIcon = categoryIcons[mission.category] || Sparkles;
@@ -117,7 +166,7 @@ export function LivingGamePanel({
   const previewOutfitId = giftPreview?.category === "外观" ? giftPreview.id : livingGame.outfitId;
   const characterSrc = previewOutfitId === "home"
     ? roomPoseAssets[activeRoom.id]
-    : outfitAssets[previewOutfitId] || outfitAssets.home;
+    : outfitPoseAssets[previewOutfitId]?.[activeRoom.id] || outfitAssets[previewOutfitId] || outfitAssets.home;
   const giftItem = giftPreview?.category === "礼物"
     ? giftPreview
     : livingShopItems.find((item) => item.id === livingGame.giftId);
@@ -130,8 +179,15 @@ export function LivingGamePanel({
     defaultOutfit,
     ...livingShopItems.filter((item) => item.category === "外观" && livingGame.giftedIds.includes(item.id)),
   ];
+  const ownedShopItems = livingShopItems.filter((item) => livingGame.giftedIds.includes(item.id));
   const hasMiniGame = Boolean(miniGameConfigs[mission.id]);
   const plantStage = getPlantStage(livingGame.plant);
+  const plantName = livingGame.plant?.name || sharedFlower.name;
+  const plantActions = [
+    { id: "water", label: "浇水", Icon: Droplets },
+    { id: "fertilize", label: "施肥", Icon: Leaf },
+    { id: "prune", label: "修剪", Icon: Scissors },
+  ].map((item) => ({ ...item, availability: getPlantCareAvailability(livingGame.plant, item.id) }));
   const stageMissionCount = visibleMissions.length + (activeRoom.id === sharedFlower.room ? 1 : 0);
 
   useEffect(() => {
@@ -139,15 +195,60 @@ export function LivingGamePanel({
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    setPlantNameDraft(plantName);
+  }, [plantName]);
+
+  useEffect(() => {
+    if (!ownedOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setOwnedOpen(false);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [ownedOpen]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!active || musicMuted) {
+      audio.muted = musicMuted;
+      audio.pause();
+      return;
+    }
+    playRoomMusic(audio, getLivingAudioTrack(activeRoom.id, playlistIndex));
+  }, [active, activeRoom.id, musicMuted, playlistIndex]);
+
+  function startRoomMusic(roomId) {
+    const audio = audioRef.current;
+    if (!audio || !active) return;
+    playRoomMusic(audio, getLivingAudioTrack(roomId, playlistIndex));
+  }
+
+  function toggleMusic() {
+    onToggleMusic();
+    if (musicMuted) startRoomMusic(activeRoom.id);
+  }
+
   function careForPlant(action) {
     const feedbackByAction = {
       water: "水落进土里时，他替你扶住了微微摇晃的花枝。",
       fertilize: "他把用量看得很仔细，说照顾它不能着急。",
       prune: "你们剪去一片旧叶，新芽显得更清晰了。",
-      talk: "他站在你身边，认真听你把今天说给花听。",
     };
-    onCarePlant(action);
-    setPlantFeedback(feedbackByAction[action]);
+    const result = onCarePlant(action);
+    setPlantFeedback(result?.ok === false ? result.message : feedbackByAction[action]);
+  }
+
+  function submitPlantName(event) {
+    event.preventDefault();
+    const result = onRenamePlant(plantNameDraft);
+    setPlantFeedback(result?.ok === false ? result.message : `从今天起，它叫「${result?.name || plantNameDraft.trim()}」。`);
   }
 
   function isItemActive(item) {
@@ -166,9 +267,13 @@ export function LivingGamePanel({
         >
           <img
             className="house-map"
+            loading={sceneLoading}
             src={timePhase === "day" ? "/assets/living-house-day.png" : "/assets/living-house-v2.png"}
             alt={`${timePhase === "day" ? "白天" : "夜晚"}的共同小屋，包含客厅、厨房、衣帽间、阳台和卧室`}
           />
+          {showDecor && decorItem.id === "blue-wallpaper" && (
+            <div className="deepsea-wallpaper-layer" role="img" aria-label="衣帽间已换上深海壁纸" />
+          )}
           <div className="house-vignette" />
 
           <header className="house-toolbar">
@@ -177,27 +282,44 @@ export function LivingGamePanel({
               <h1 id="living-house-title">{activeRoom.label}</h1>
               <p>{activeRoom.note}</p>
             </div>
+            <button type="button" onClick={toggleMusic} aria-label={musicMuted ? "播放共同生活背景音乐" : "静音共同生活背景音乐"} title={musicMuted ? "播放背景音乐" : "静音背景音乐"}>
+              {musicMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </button>
           </header>
 
+          <audio
+            ref={audioRef}
+            preload="none"
+            onEnded={() => {
+              if (activeRoom.id !== "balcony") {
+                setPlaylistIndex((current) => getRandomPlaylistIndex(livingAudioTracks.length, current));
+              }
+            }}
+          />
+
           <span className="house-character-shadow" aria-hidden="true" />
-          <img className="house-character" src={characterSrc} alt={`夏萧因在${activeRoom.label}中`} />
+          <img
+            className={`house-character ${previewOutfitId === "home" ? "" : "outfit-room-pose"}`}
+            loading={sceneLoading}
+            src={characterSrc}
+            alt={`${productConfig.companionName}在${activeRoom.label}中`}
+            {...(previewOutfitId === "home" ? {} : { "data-outfit-pose": `${previewOutfitId}:${activeRoom.id}` })}
+          />
 
           {showGift && (
-            <div className={`house-gift-layer gift-${giftItem.id}`} aria-label={`${giftItem.name}已放入小屋`}>
-              <Gift size={22} />
-              <span>{giftItem.name}</span>
-            </div>
+            <figure className={`house-scene-prop gift-${giftItem.id}`} role="img" aria-label={`${giftItem.name}已放入小屋`}>
+              <img loading={sceneLoading} src={scenePropAssets[giftItem.id]} alt="" />
+            </figure>
           )}
 
-          {showDecor && (
-            <div className={`house-decor-layer decor-${decorItem.id}`} aria-label={`${decorItem.name}预览`}>
-              {decorItem.id === "window-lamp" ? <Lamp size={23} /> : <Home size={23} />}
-              <span>{decorItem.name}</span>
-            </div>
+          {showDecor && scenePropAssets[decorItem.id] && (
+            <figure className={`house-scene-prop decor-${decorItem.id}`} role="img" aria-label={`${decorItem.name}已布置在小屋中`}>
+              <img loading={sceneLoading} src={scenePropAssets[decorItem.id]} alt="" />
+            </figure>
           )}
 
           {view === "mission" && visibleMissions.map((item, index) => {
-            const location = missionLocations[item.id];
+            const location = item.location || missionLocations[item.id];
             const isDone = livingGame.completedIds.includes(item.id);
             return (
               <button
@@ -220,7 +342,7 @@ export function LivingGamePanel({
               style={{ "--hotspot-x": `${sharedFlower.x}%`, "--hotspot-y": `${sharedFlower.y}%`, "--hotspot-delay": `${visibleMissions.length * 60}ms` }}
               type="button"
               onClick={() => setPlantOpen(true)}
-              aria-label={`${sharedFlower.name}：${plantStage.label}`}
+              aria-label={`${plantName}：${plantStage.label}`}
             >
               <span className="hotspot-pulse" />
               <Flower2 size={17} />
@@ -233,19 +355,26 @@ export function LivingGamePanel({
               <header>
                 <div>
                   <span>共同养成 · {plantStage.label}</span>
-                  <strong>{sharedFlower.name}</strong>
+                  <strong>{plantName}</strong>
                 </div>
                 <button type="button" onClick={() => setPlantOpen(false)} aria-label="收起花朵照料">
                   <X size={17} />
                 </button>
               </header>
               <div className={`plant-portrait stage-${plantStage.id}`}>
-                <Flower2 size={40} />
+                <img className="plant-stage-art" src={plantStageAssets[plantStage.id]} alt={`${plantName}${plantStage.label}的样子`} />
                 <div>
                   <strong>{plantStage.label}</strong>
                   <span>成长 {plantStage.progress}%</span>
                 </div>
               </div>
+              <form className="plant-name-form" onSubmit={submitPlantName}>
+                <label htmlFor="shared-flower-name">给我们的花取名</label>
+                <div>
+                  <input id="shared-flower-name" value={plantNameDraft} maxLength={12} onChange={(event) => setPlantNameDraft(event.target.value)} />
+                  <button type="submit">保存</button>
+                </div>
+              </form>
               <div className="plant-meters">
                 <div>
                   <span><Droplets size={14} />湿润</span>
@@ -257,10 +386,13 @@ export function LivingGamePanel({
                 </div>
               </div>
               <div className="plant-actions">
-                <button data-plant-action="water" type="button" onClick={() => careForPlant("water")}><Droplets size={16} />浇水</button>
-                <button data-plant-action="fertilize" type="button" onClick={() => careForPlant("fertilize")}><Leaf size={16} />施肥</button>
-                <button data-plant-action="prune" type="button" onClick={() => careForPlant("prune")}><Scissors size={16} />修剪</button>
-                <button data-plant-action="talk" type="button" onClick={() => careForPlant("talk")}><MessageCircle size={16} />陪它说话</button>
+                {plantActions.map(({ id, label, Icon, availability }) => (
+                  <button data-plant-action={id} key={id} type="button" disabled={!availability.allowed} onClick={() => careForPlant(id)}>
+                    <Icon size={16} />
+                    <span>{label}</span>
+                    <small>{availability.used}/{availability.limit}</small>
+                  </button>
+                ))}
               </div>
               <p aria-live="polite">{plantFeedback}</p>
             </aside>
@@ -323,6 +455,8 @@ export function LivingGamePanel({
                   onClick={() => {
                     setClosetOpen(false);
                     setPlantOpen(false);
+                    if (!musicMuted) startRoomMusic(room.id);
+                    if (room.id === activeRoom.id && missionOpen && !completed) return;
                     onChangeRoom(room.id);
                   }}
                   aria-pressed={room.id === activeRoom.id}
@@ -427,10 +561,21 @@ export function LivingGamePanel({
               <h2 id="shop-title">心意小铺</h2>
               <p>选择外观、礼物或布置，变化会先出现在上方小屋中。</p>
             </div>
-            <button className="premium-badge" type="button" onClick={onOpenPremium}>
-              <Crown size={16} />
-              高级版
-            </button>
+            <div className="shop-heading-actions">
+              <button
+                className="owned-shop-trigger"
+                type="button"
+                onClick={() => setOwnedOpen(true)}
+                aria-haspopup="dialog"
+              >
+                已拥有
+                <span>{ownedShopItems.length}</span>
+              </button>
+              <button className="premium-badge" type="button" onClick={onOpenPremium}>
+                <Crown size={16} />
+                高级版
+              </button>
+            </div>
           </div>
 
           {shopCategories.map((category) => (
@@ -439,6 +584,7 @@ export function LivingGamePanel({
               <div className="shop-items">
                 {livingShopItems.filter((item) => item.category === category).map((item) => {
                   const active = isItemActive(item);
+                  const owned = livingGame.giftedIds.includes(item.id);
                   return (
                     <button
                       className={`${selectedItem.id === item.id ? "shop-item selected" : "shop-item"} ${active ? "equipped" : ""}`}
@@ -451,7 +597,7 @@ export function LivingGamePanel({
                         {active ? <Check size={18} /> : item.category === "礼物" ? <Gift size={18} /> : item.category === "外观" ? <Sparkles size={18} /> : <Home size={18} />}
                       </span>
                       <strong>{item.name}</strong>
-                      <small>预计 {item.price}</small>
+                      <small>{owned ? active ? "正在使用" : "已拥有" : item.price}</small>
                     </button>
                   );
                 })}
@@ -467,14 +613,79 @@ export function LivingGamePanel({
               <strong>{selectedItem.name}</strong>
               <p>{selectedItem.detail}</p>
             </div>
-            <button className="primary-button" type="button" onClick={() => onExperienceGift(selectedItem)} disabled={isItemActive(selectedItem)}>
-              {itemActionLabel(selectedItem, isItemActive(selectedItem))}
+            <button
+              className={isItemActive(selectedItem) ? "secondary-button shop-put-away" : "primary-button"}
+              type="button"
+              disabled={shopPurchasingId === selectedItem.id}
+              aria-busy={shopPurchasingId === selectedItem.id}
+              onClick={() => livingGame.giftedIds.includes(selectedItem.id)
+                ? onToggleOwnedItem(selectedItem)
+                : onPurchaseItem(selectedItem)}
+            >
+              {shopPurchasingId === selectedItem.id
+                ? "正在创建订单"
+                : itemActionLabel(selectedItem, isItemActive(selectedItem), livingGame.giftedIds.includes(selectedItem.id))}
             </button>
           </section>
           <p className={`gift-reaction ${giftReaction ? "visible" : ""}`}>{giftReaction || " "}</p>
-          <p className="shop-disclaimer">当前为内容体验入口，实际购买与支付会在高级版服务开放时启用。</p>
+          <p className={`shop-payment-status ${shopPurchaseStatus ? "visible" : ""}`} role="status">
+            {shopPurchaseStatus || "支付宝支付，购买后永久加入“已拥有”。"}
+          </p>
         </section>
       )}
+
+      {ownedOpen && createPortal((
+        <div className="owned-shop-backdrop" role="presentation" onMouseDown={() => setOwnedOpen(false)}>
+          <section
+            className="owned-shop-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="owned-shop-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <header>
+              <div>
+                <span>{ownedShopItems.length} 件心意</span>
+                <h2 id="owned-shop-title">已拥有</h2>
+                <p>点击一次使用，再次点击即可撤下。</p>
+              </div>
+              <button type="button" onClick={() => setOwnedOpen(false)} aria-label="关闭已拥有" autoFocus>
+                <X size={18} />
+              </button>
+            </header>
+            {ownedShopItems.length > 0 ? (
+              <div className="owned-shop-dialog-items">
+                {ownedShopItems.map((item) => {
+                  const active = isItemActive(item);
+                  return (
+                    <button
+                      className={active ? "owned-shop-dialog-item active" : "owned-shop-dialog-item"}
+                      key={item.id}
+                      type="button"
+                      onClick={() => onToggleOwnedItem(item)}
+                      aria-pressed={active}
+                    >
+                      <span className={`shop-item-icon ${item.category}`}>
+                        {active ? <Check size={17} /> : item.category === "礼物" ? <Gift size={17} /> : item.category === "外观" ? <Sparkles size={17} /> : <Home size={17} />}
+                      </span>
+                      <span>
+                        <strong>{item.name}</strong>
+                        <small>{active ? "正在使用 · 点击撤下" : `${item.category} · 点击使用`}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="owned-shop-empty">
+                <Gift size={22} />
+                <strong>还没有收藏心意</strong>
+                <span>购买后会永久收进这里。</span>
+              </div>
+            )}
+          </section>
+        </div>
+      ), document.body)}
     </section>
   );
 }

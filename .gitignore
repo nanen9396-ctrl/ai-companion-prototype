@@ -2,4 +2,11 @@ node_modules
 dist
 .env
 .env.local
+.env.supabase-migrate
+.alipay-sandbox.json
+.vercel
+.vercel-cli
+.agents
+artifacts
+
 .vercel
