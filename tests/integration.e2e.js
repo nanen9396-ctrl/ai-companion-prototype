@@ -310,3 +310,32 @@ test("cancellation and payment return retain the original protocol", { timeout: 
     await f.context.close();
   }
 });
+
+test("schedule conflicts retain the local copy and keep polling unrelated reminders", async () => {
+  const { page, context, requests } = await fixture(390);
+  try {
+    await page.route("**/api/state", route => route.request().method() === "PUT"
+      ? route.fulfill({ status: 409, json: {} }) : route.fallback());
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      "yi.companion:v1:account:account-a:nanyu:messages": [{ from: "him", text: "本机历史", time: "12:00" }],
+    });
+    await expectText(page, "本机历史");
+    await nav(page, "记录");
+    await page.getByLabel("安排内容").fill("合成安排");
+    await page.getByLabel("安排内容").press("Enter");
+    await page.getByText("导出未同步记录").waitFor();
+    const first = requests.find(r => r.path === "/api/state" && r.method === "PUT");
+    assert.equal(first.body.state.messages[0].text, "本机历史");
+    await page.route("**/api/reminders?*", route => route.fulfill({ json: { notifications: [
+      { id: "n", reminderId: "r", metadata: { title: "其他提醒" }, title: "提醒", text: "其他提醒" },
+    ] } }));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByRole("dialog", { name: "今日安排提醒" }).waitFor();
+    await page.reload();
+    await page.getByText("导出未同步记录").waitFor();
+    assert.ok(await page.evaluate(() => localStorage.getItem("yi.companion:v1:account:account-a:unsynced").includes("合成安排")));
+  } finally {
+    await context.close();
+  }
+});

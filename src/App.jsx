@@ -915,7 +915,6 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       if (response.status === 409) {
         cloudConflict.current = true;
-        setCloudReady(false);
         preserveConflict(snapshot);
         return;
       }
@@ -954,7 +953,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     function checkDueTasks() {
-      if (isActivated && (restoring || cloudConflict.current || (cloudReady && navigator.onLine))) return;
+      if (isActivated && (restoring || (cloudReady && navigator.onLine))) return;
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
       const current = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
