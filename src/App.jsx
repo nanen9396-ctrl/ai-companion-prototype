@@ -1,3 +1,4 @@
+import { changedFields, mergeInbox } from "./cloudState.js";
 import LegacyRecords from "./LegacyRecords.jsx";
 import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
 import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
@@ -383,8 +384,8 @@ export function App() {
         if (!cancelled) setSessionProblem("暂时无法验证账号，请联网后重试。");
       }
     }
-    verify();
-    return () => { cancelled = true; };
+    const timer = setTimeout(verify, 0);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [verified]);
 
   useEffect(() => {
@@ -611,6 +612,9 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const cloudWriteRef = useRef(null);
   const generationKey = scopedKey(scope, "stateGeneration");
   const generation = useRef(null);
+  const savedCloud = useRef(null);
+  const revision = useRef(null);
+  const cloudConflict = useRef(false);
   const livingRoomRequestRef = useRef(0);
   const homePortraitTimerRef = useRef(null);
   const homeAudioRef = useRef(null);
@@ -817,6 +821,9 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (!stateResponse.ok) throw new Error(data.error || "云端记录读取失败");
         if (cancelled) return;
         generation.current = data.generation || null;
+        revision.current = data.revision || null;
+        savedCloud.current = null;
+        cloudConflict.current = false;
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
           // from a stale local copy, even if this tab first opened offline.
@@ -828,7 +835,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           return;
         }
         sessionValid = true;
-        if (!data.state) return;
+        if (!data.state) {
+          if (generation.current) {
+            setTasks([]);
+            setNotifications([]);
+            setActiveReminder(null);
+          }
+          return;
+        }
         const state = data.state;
         if (Array.isArray(state.messages)) setPrimaryMessages(state.messages);
         if (Array.isArray(state.memories)) setPrimaryMemories(state.memories);
@@ -859,31 +873,43 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     if (!cloudReady || !activation?.sessionToken) return undefined;
-    window.clearTimeout(cloudSaveTimerRef.current);
-    cloudSaveTimerRef.current = window.setTimeout(() => {
-      const state = buildCloudState({
-        messages: keepRecentMessages(primaryMessages),
-        memoryItems: primaryMemories,
-        notifications,
-        preferences: primaryPreferences,
-        tasks,
-        livingGame: primaryLivingGame,
-        modelTone: primaryModelTone,
-        appearance: primaryAppearance,
-        freeMessagesSent,
-      });
-      cloudWriteRef.current = fetch("/api/state", {
+    const snapshot = buildCloudState({
+      messages: keepRecentMessages(primaryMessages),
+      memoryItems: primaryMemories,
+      notifications: notifications.filter(item => !item.reminderId),
+      preferences: primaryPreferences,
+      tasks,
+      livingGame: primaryLivingGame,
+      modelTone: primaryModelTone,
+      appearance: primaryAppearance,
+      freeMessagesSent,
+    });
+    if (!savedCloud.current) {
+      savedCloud.current = snapshot;
+      return;
+    }
+    async function save() {
+      if (cloudConflict.current) return;
+      const state = changedFields(savedCloud.current, snapshot);
+      if (!Object.keys(state).length) return;
+      const response = await fetch("/api/state", {
         method: "PUT",
         headers: sessionHeaders(true),
-        body: JSON.stringify({ state, generation: generation.current }),
-      }).then(response => {
-        if (response.status === 409) {
-          setCloudReady(false);
-          setNotice("云端记录已变更，当前页面已停止同步，请刷新。");
-        } else if (!response.ok) {
-          setNotice("本机记录尚未同步，请检查网络。");
-        }
-      }).catch(() => setNotice("本机记录尚未同步，请检查网络。"));
+        body: JSON.stringify({ state, changes: true, generation: generation.current, revision: revision.current }),
+      });
+      if (response.status === 409) {
+        cloudConflict.current = true;
+        setCloudReady(false);
+        setNotice("另一设备已更新记录，本机改动未上传。请先导出本机记录再刷新。");
+        return;
+      }
+      if (!response.ok) throw new Error("Cloud sync failed");
+      revision.current = (await response.json()).revision;
+      savedCloud.current = snapshot;
+    }
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      cloudWriteRef.current = Promise.resolve(cloudWriteRef.current).then(save)
+        .catch(() => setNotice("本机记录尚未同步，请检查网络。"));
     }, 1200);
     return () => window.clearTimeout(cloudSaveTimerRef.current);
   }, [
@@ -912,7 +938,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     function checkDueTasks() {
-      if (isActivated && cloudReady && navigator.onLine) return;
+      if (isActivated && (restoring || cloudConflict.current || (cloudReady && navigator.onLine))) return;
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
       const current = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -934,14 +960,17 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     checkDueTasks();
     const timer = window.setInterval(checkDueTasks, 30000);
     return () => window.clearInterval(timer);
-  }, [cloudReady, isActivated, notifiedTaskKeys, tasks]);
+  }, [cloudReady, isActivated, restoring, notifiedTaskKeys, tasks]);
 
   useEffect(() => {
     if (!isActivated || !cloudReady) return undefined;
     const token = activation.sessionToken;
     let stopped = false;
 
+    let polling = false;
     async function pullDue() {
+      if (polling || stopped || document.visibilityState !== "visible") return;
+      polling = true;
       try {
         const data = await fetchDueReminders(token);
         if (stopped || !Array.isArray(data.notifications)) return;
@@ -956,10 +985,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           tab: "record",
           view: "schedule",
         }));
-        setNotifications((current) => [
-          ...remote,
-          ...current.filter((item) => !remote.some((entry) => entry.id === item.id)),
-        ].slice(0, 30));
+        setNotifications(current => mergeInbox(current, remote));
         const due = data.notifications.find((item) => !item.readAt);
         if (due) {
           setActiveReminder((current) => current || {
@@ -975,6 +1001,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         }
       } catch {
         // Local reminders remain available while offline.
+      } finally {
+        polling = false;
       }
     }
 
@@ -993,7 +1021,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     if (!isActivated || !cloudReady) return;
     const now = Date.now();
     tasks.filter((task) => !task.done && Date.parse(taskTriggerAt(task.time)) > now).forEach((task) => {
-      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone(), fetch, generation.current).catch(() => {});
     });
   }, [activation?.sessionToken, cloudReady, isActivated]);
 
@@ -1268,7 +1296,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       const next = { ...task, done: !task.done };
       if (activation?.sessionToken) {
         if (next.done) cancelTaskReminder(activation.sessionToken, task.id).catch(() => {});
-        else upsertTaskReminder(activation.sessionToken, next, taskTriggerAt(next.time), taskTimezone()).catch(() => {});
+        else upsertTaskReminder(activation.sessionToken, next, taskTriggerAt(next.time), taskTimezone(), fetch, generation.current).catch(() => {});
       }
       return next;
     }));
@@ -1288,7 +1316,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     };
     setTasks((current) => [...current, task].sort((a, b) => a.time.localeCompare(b.time)));
     if (activation?.sessionToken) {
-      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone(), fetch, generation.current).catch(() => {});
     }
     setNewTaskTitle("");
     setNewTaskNote("");
@@ -1465,6 +1493,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   async function clearCompanionData() {
+    setActiveReminder(null);
     setCloudReady(false);
     window.clearTimeout(cloudSaveTimerRef.current);
     await cloudWriteRef.current;

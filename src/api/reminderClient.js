@@ -15,12 +15,12 @@ export async function fetchDueReminders(token, dueBefore = new Date().toISOStrin
   return readJson(response);
 }
 
-export async function upsertTaskReminder(token, task, triggerAt, timezone, fetchImpl = fetch) {
+export async function upsertTaskReminder(token, task, triggerAt, timezone, fetchImpl = fetch, generation) {
   const response = await fetchImpl("/api/reminders", {
     method: "POST",
     headers: headers(token),
     body: JSON.stringify({
-      action: "upsert",
+      action: "upsert", generation,
       task: { id: String(task.id), title: task.title, note: task.note || "", triggerAt, timezone },
     }),
   });

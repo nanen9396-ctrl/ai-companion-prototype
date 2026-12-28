@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { nowIso, readStore, writeStore } from "./jsonStore.js";
+import { nowIso, readStore, writeStore, withLocalLock } from "./jsonStore.js";
 import { hasSupabase, supabaseRequest } from "./supabase.js";
 
 function text(value, max) {
@@ -36,15 +36,15 @@ function publicNotification(item) {
   };
 }
 
-export async function upsertReminder(userId, input) {
+export async function upsertReminder(userId, input, generation = null) {
   const task = input?.task || input || {};
   const id = taskId(task.id);
   const title = text(task.title, 80);
   if (!title) throw new Error("安排内容不能为空");
   const triggerAt = triggerTime(task.triggerAt);
-  const idempotencyKey = identity(userId, id, triggerAt);
+  const idempotencyKey = identity(userId, id, triggerAt, ...(generation ? [generation] : []));
   const record = {
-    id: `rem_${identity(userId, id)}`,
+    id: `rem_${identity(userId, id, ...(generation ? [generation] : []))}`,
     user_id: userId,
     task_id: id,
     title,
@@ -58,21 +58,29 @@ export async function upsertReminder(userId, input) {
   };
 
   if (hasSupabase()) {
-    const rows = await supabaseRequest("reminder_jobs?on_conflict=id", {
+    const rows = await supabaseRequest("rpc/schedule_companion_reminder", {
       method: "POST",
-      body: record,
-      prefer: "resolution=merge-duplicates,return=representation",
+      body: { p_job: record, p_generation: generation },
     });
-    return rows?.[0] || record;
+    if (!rows?.length) throw Object.assign(new Error("安排已在其它设备清空。"), { statusCode: 409 });
+    return rows[0];
   }
 
-  const store = await readStore();
-  const index = store.reminderJobs.findIndex((item) => item.id === record.id);
-  const next = { ...(index >= 0 ? store.reminderJobs[index] : { created_at: nowIso() }), ...record };
-  if (index >= 0) store.reminderJobs[index] = next;
-  else store.reminderJobs.push(next);
-  await writeStore(store);
-  return next;
+  return withLocalLock(async () => {
+    const store = await readStore();
+    if ((store.userStates.find(row => row.user_id === userId)?.state?._generation || null) !== generation) {
+      throw Object.assign(new Error("安排已在其它设备清空。"), { statusCode: 409 });
+    }
+    const index = store.reminderJobs.findIndex(item => item.id === record.id);
+    const previous = store.reminderJobs[index];
+    const same = previous?.trigger_at === triggerAt && previous.status !== "cancelled";
+    const next = { ...previous, ...record, created_at: previous?.created_at || nowIso(),
+      ...(same && { status: previous.status, snooze_count: previous.snooze_count }) };
+    if (index >= 0) store.reminderJobs[index] = next;
+    else store.reminderJobs.push(next);
+    await writeStore(store);
+    return next;
+  });
 }
 
 function notificationRecord(userId, reminder, now) {
@@ -118,32 +126,37 @@ export async function listDueReminders(userId, dueBefore = new Date()) {
   if (hasSupabase()) {
     due = await supabaseRequest(`reminder_jobs?user_id=eq.${encodeURIComponent(userId)}&status=eq.pending&trigger_at=lte.${encodeURIComponent(before.toISOString())}&select=*&order=trigger_at.asc`);
     for (const reminder of due || []) {
-      await supabaseRequest(`reminder_jobs?id=eq.${encodeURIComponent(reminder.id)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.pending`, {
+      const fired = await supabaseRequest(`reminder_jobs?id=eq.${encodeURIComponent(reminder.id)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.pending`, {
         method: "PATCH",
         body: { status: "fired", updated_at: now },
-        prefer: "return=minimal",
+        prefer: "return=representation",
       });
-      await createNotification(userId, reminder, now);
+      if (fired?.length) {
+        try { await createNotification(userId, fired[0], now); }
+        catch (error) { if (error.statusCode !== 409) throw error; }
+      }
     }
     const notifications = await supabaseRequest(`user_notifications?user_id=eq.${encodeURIComponent(userId)}&cancelled_at=is.null&select=*&order=created_at.desc&limit=30`);
     return { notifications: (notifications || []).map(publicNotification), dueCount: due?.length || 0 };
   }
 
-  const store = await readStore();
-  due = store.reminderJobs.filter((item) => item.user_id === userId && item.status === "pending" && Date.parse(item.trigger_at) <= before.getTime());
-  for (const reminder of due) {
-    reminder.status = "fired";
-    reminder.updated_at = now;
-    const notification = notificationRecord(userId, reminder, now);
-    const index = store.userNotifications.findIndex((item) => item.id === notification.id);
-    if (index >= 0) store.userNotifications[index] = notification;
-    else store.userNotifications.push(notification);
-  }
-  await writeStore(store);
-  return {
-    notifications: store.userNotifications.filter((item) => item.user_id === userId && !item.cancelled_at).map(publicNotification),
-    dueCount: due.length,
-  };
+  return withLocalLock(async () => {
+    const store = await readStore();
+    due = store.reminderJobs.filter((item) => item.user_id === userId && item.status === "pending" && Date.parse(item.trigger_at) <= before.getTime());
+    for (const reminder of due) {
+      reminder.status = "fired";
+      reminder.updated_at = now;
+      const notification = notificationRecord(userId, reminder, now);
+      const index = store.userNotifications.findIndex((item) => item.id === notification.id);
+      if (index >= 0) store.userNotifications[index] = notification;
+      else store.userNotifications.push(notification);
+    }
+    if (due.length) await writeStore(store);
+    return {
+      notifications: store.userNotifications.filter((item) => item.user_id === userId && !item.cancelled_at).map(publicNotification),
+      dueCount: due.length,
+    };
+  });
 }
 
 async function findReminder(userId, reminderId) {
