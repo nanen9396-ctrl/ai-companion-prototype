@@ -10,6 +10,9 @@ test("feedback is idempotent and isolated, and contains only ID plus choice", ()
   assert.deepEqual(rateReply(store, "A", id, "like"), { [id]: "like" });
   assert.deepEqual(rateReply(store, "A", id, "like"), { [id]: "like" });
   assert.equal(writes, 1);
+  const current = "1798460100000." + id;
+  assert.deepEqual(rateReply(store, "A", current, "unlike"), { [id]: "like", [current]: "unlike" });
+  assert.deepEqual(rateReply(store, "A", current, null), { [id]: "like" });
   rateReply(store, "B", id, "unlike");
   assert.equal(JSON.parse(values.get("A"))[id], "like");
   assert.throws(() => rateReply(store, "B", "personal notes", "like"));
