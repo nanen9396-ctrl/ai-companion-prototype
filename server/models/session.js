@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { makeId, readStore, writeStore } from "./jsonStore.js";
+import { makeId, readStore, writeStore, withLocalLock } from "./jsonStore.js";
 import { hasSupabase, supabaseRequest } from "./supabase.js";
 
 const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,19 +38,32 @@ export function sessionDeviceLabel(userAgent = "") {
   return "未知设备";
 }
 
+function migrationId(token) {
+  return "ses_migrated_" + hashSessionToken(token);
+}
+
+export async function hasMigrated(token) {
+  const id = migrationId(token);
+  if (hasSupabase()) {
+    const rows = await supabaseRequest(`sessions?id=eq.${id}&select=id&limit=1`);
+    return Boolean(rows?.length);
+  }
+  return (await readStore()).sessions.some(row => row.id === id);
+}
+
 export async function createSession(userId, options = {}) {
   const now = options.now ?? Date.now();
   const token = createOpaqueToken(options.bytes);
   const createdAt = new Date(now).toISOString();
   const record = {
-    id: makeId("ses"),
+    id: options.legacyToken ? migrationId(options.legacyToken) : makeId("ses"),
     user_id: userId,
     token_hash: hashSessionToken(token),
     device_label: String(options.deviceLabel || "未知设备").slice(0, 40),
     created_at: createdAt,
     last_used_at: createdAt,
     expires_at: new Date(now + (options.ttlMs || DEFAULT_TTL_MS)).toISOString(),
-    revoked_at: null,
+    revoked_at: options.revoke ? createdAt : null,
   };
 
   if (hasSupabase()) {
@@ -62,10 +75,15 @@ export async function createSession(userId, options = {}) {
     return { token, session: rows?.[0] || record };
   }
 
-  const store = await readStore();
-  store.sessions.push(record);
-  await writeStore(store);
-  return { token, session: record };
+  return withLocalLock(async () => {
+    const store = await readStore();
+    if (store.sessions.some(row => row.id === record.id)) {
+      throw Object.assign(new Error("会话已更新，请刷新。"), { statusCode: 409 });
+    }
+    store.sessions.push(record);
+    await writeStore(store);
+    return { token, session: record };
+  });
 }
 
 export async function findSessionByToken(token, options = {}) {

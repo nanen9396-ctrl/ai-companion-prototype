@@ -310,3 +310,49 @@ test("cancellation and payment return retain the original protocol", { timeout: 
     await f.context.close();
   }
 });
+
+test("schedule conflicts retain the local copy and keep polling unrelated reminders", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    const gate = Promise.withResolvers();
+    await page.route("**/api/state", async route => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      await gate.promise;
+      return route.fulfill({ status: 409, json: {} });
+    });
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      "yi.companion:v1:account:account-a:nanyu:messages": [{ from: "him", text: "本机历史", time: "12:00" }],
+    });
+    await expectText(page, "本机历史");
+    await nav(page, "记录");
+    await page.getByLabel("安排内容").fill("合成安排");
+    await page.getByLabel("安排内容").press("Enter");
+    const first = await page.waitForRequest(req => req.url().endsWith("/api/state") && req.method() === "PUT");
+    await page.getByLabel("安排内容").fill("第二条安排");
+    await page.getByLabel("安排内容").press("Enter");
+    await expectText(page, "第二条安排");
+    gate.resolve();
+    await page.getByText("导出未同步记录").waitFor();
+    assert.equal(first.postDataJSON().state.messages[0].text, "本机历史");
+    await page.route("**/api/reminders?*", route => route.fulfill({ json: { notifications: [
+      { id: "n", reminderId: "r", metadata: { title: "其他提醒" }, title: "提醒", text: "其他提醒" },
+    ] } }));
+    await page.evaluate(() => document.dispatchEvent(new window.Event("visibilitychange")));
+    await page.getByRole("dialog", { name: "今日安排提醒" }).waitFor();
+    await page.route("**/api/reminders?*", route => route.fulfill({ json: { notifications: [] } }));
+    await page.reload();
+    await page.getByText("导出未同步记录").waitFor();
+    await nav(page, "记录");
+    await page.getByLabel("安排内容").fill("第三条安排");
+    await page.getByLabel("安排内容").press("Enter");
+    await page.waitForFunction(() => localStorage.getItem("yi.companion:v1:account:account-a:unsynced")?.includes("第三条安排"));
+    const download = page.waitForEvent("download");
+    await page.getByText("导出未同步记录").click();
+    const data = JSON.parse(await readFile(await (await download).path(), "utf8"));
+    assert.match(JSON.stringify(data.earlier), /第二条安排/);
+    assert.match(JSON.stringify(data.tasks), /第三条安排/);
+  } finally {
+    await context.close();
+  }
+});

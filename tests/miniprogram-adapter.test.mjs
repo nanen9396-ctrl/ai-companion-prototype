@@ -40,7 +40,7 @@ test("mini program folder can be imported directly into WeChat DevTools", async 
 
 test("tourist AppID imports can reach the API and surface WeChat network diagnostics", async () => {
   const project = JSON.parse(await text("project.config.json"));
-  const privateProject = JSON.parse(await text("project.private.config.json"));
+  const privateProject = JSON.parse(await text("../tests/fixtures/mini-local.json"));
   const request = await text("utils/request.js");
 
   assert.equal(project.setting.urlCheck, false);

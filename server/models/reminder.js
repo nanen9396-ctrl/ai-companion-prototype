@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { nowIso, readStore, writeStore } from "./jsonStore.js";
+import { nowIso, readStore, writeStore, withLocalLock } from "./jsonStore.js";
 import { hasSupabase, supabaseRequest } from "./supabase.js";
 
 function text(value, max) {
@@ -36,15 +36,15 @@ function publicNotification(item) {
   };
 }
 
-export async function upsertReminder(userId, input) {
+export async function upsertReminder(userId, input, generation = null) {
   const task = input?.task || input || {};
   const id = taskId(task.id);
   const title = text(task.title, 80);
   if (!title) throw new Error("安排内容不能为空");
   const triggerAt = triggerTime(task.triggerAt);
-  const idempotencyKey = identity(userId, id, triggerAt);
+  const idempotencyKey = identity(userId, id, triggerAt, ...(generation ? [generation] : []));
   const record = {
-    id: `rem_${identity(userId, id)}`,
+    id: `rem_${identity(userId, id, ...(generation ? [generation] : []))}`,
     user_id: userId,
     task_id: id,
     title,
@@ -58,21 +58,39 @@ export async function upsertReminder(userId, input) {
   };
 
   if (hasSupabase()) {
-    const rows = await supabaseRequest("reminder_jobs?on_conflict=id", {
+    const rows = await supabaseRequest("rpc/schedule_companion_reminder", {
       method: "POST",
-      body: record,
-      prefer: "resolution=merge-duplicates,return=representation",
+      body: { p_job: record, p_generation: generation },
     });
-    return rows?.[0] || record;
+    if (!rows?.length) throw Object.assign(new Error("安排已在其它设备清空。"), { statusCode: 409 });
+    return rows[0];
   }
 
-  const store = await readStore();
-  const index = store.reminderJobs.findIndex((item) => item.id === record.id);
-  const next = { ...(index >= 0 ? store.reminderJobs[index] : { created_at: nowIso() }), ...record };
-  if (index >= 0) store.reminderJobs[index] = next;
-  else store.reminderJobs.push(next);
-  await writeStore(store);
-  return next;
+  return withLocalLock(async () => {
+    const store = await readStore();
+    if ((store.userStates.find(row => row.user_id === userId)?.state?._generation || null) !== generation) {
+      throw Object.assign(new Error("安排已在其它设备清空。"), { statusCode: 409 });
+    }
+    const index = store.reminderJobs.findIndex(item => item.id === record.id);
+    const previous = store.reminderJobs[index];
+    const same = previous?.trigger_at === triggerAt && previous.status !== "cancelled";
+    const next = { ...previous, ...record, created_at: previous?.created_at || nowIso(),
+      ...(same && { status: previous.status, snooze_count: previous.snooze_count }) };
+    if (index >= 0) store.reminderJobs[index] = next;
+    else store.reminderJobs.push(next);
+    await writeStore(store);
+    return next;
+  });
+}
+
+function reminderTime(reminder) {
+  const date = new Date(reminder.trigger_at);
+  const options = { hour: "2-digit", minute: "2-digit", hour12: false };
+  try {
+    return date.toLocaleTimeString("zh-CN", { ...options, timeZone: reminder.timezone || "Asia/Shanghai" });
+  } catch {
+    return date.toLocaleTimeString("zh-CN", { ...options, timeZone: "Asia/Shanghai" });
+  }
 }
 
 function notificationRecord(userId, reminder, now) {
@@ -82,7 +100,7 @@ function notificationRecord(userId, reminder, now) {
     reminder_id: reminder.id,
     type: "schedule_reminder",
     title: "今日安排提醒",
-    body: `${reminder.title} · ${new Date(reminder.trigger_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}`,
+    body: `${reminder.title} · ${reminderTime(reminder)}`,
     source_id: reminder.task_id,
     metadata: { taskId: reminder.task_id, title: reminder.title, note: reminder.note, triggerAt: reminder.trigger_at },
     created_at: now,
@@ -91,59 +109,36 @@ function notificationRecord(userId, reminder, now) {
   };
 }
 
-async function createNotification(userId, reminder, now) {
-  const notification = notificationRecord(userId, reminder, now);
-
-  if (hasSupabase()) {
-    await supabaseRequest("user_notifications?on_conflict=id", {
-      method: "POST",
-      body: notification,
-      prefer: "resolution=merge-duplicates,return=minimal",
-    });
-    return;
-  }
-  const store = await readStore();
-  const index = store.userNotifications.findIndex((item) => item.id === notification.id);
-  if (index >= 0) store.userNotifications[index] = notification;
-  else store.userNotifications.push(notification);
-  await writeStore(store);
-}
-
 export async function listDueReminders(userId, dueBefore = new Date()) {
   const before = new Date(dueBefore);
   if (!Number.isFinite(before.getTime())) throw new Error("到期查询时间无效");
   const now = nowIso();
-  let due;
-
   if (hasSupabase()) {
-    due = await supabaseRequest(`reminder_jobs?user_id=eq.${encodeURIComponent(userId)}&status=eq.pending&trigger_at=lte.${encodeURIComponent(before.toISOString())}&select=*&order=trigger_at.asc`);
-    for (const reminder of due || []) {
-      await supabaseRequest(`reminder_jobs?id=eq.${encodeURIComponent(reminder.id)}&user_id=eq.${encodeURIComponent(userId)}&status=eq.pending`, {
-        method: "PATCH",
-        body: { status: "fired", updated_at: now },
-        prefer: "return=minimal",
-      });
-      await createNotification(userId, reminder, now);
-    }
+    const dueCount = await supabaseRequest("rpc/deliver_companion_reminders", {
+      method: "POST",
+      body: { p_user_id: userId, p_before: before.toISOString() },
+    });
     const notifications = await supabaseRequest(`user_notifications?user_id=eq.${encodeURIComponent(userId)}&cancelled_at=is.null&select=*&order=created_at.desc&limit=30`);
-    return { notifications: (notifications || []).map(publicNotification), dueCount: due?.length || 0 };
+    return { notifications: (notifications || []).map(publicNotification), dueCount };
   }
 
-  const store = await readStore();
-  due = store.reminderJobs.filter((item) => item.user_id === userId && item.status === "pending" && Date.parse(item.trigger_at) <= before.getTime());
-  for (const reminder of due) {
-    reminder.status = "fired";
-    reminder.updated_at = now;
-    const notification = notificationRecord(userId, reminder, now);
-    const index = store.userNotifications.findIndex((item) => item.id === notification.id);
-    if (index >= 0) store.userNotifications[index] = notification;
-    else store.userNotifications.push(notification);
-  }
-  await writeStore(store);
-  return {
-    notifications: store.userNotifications.filter((item) => item.user_id === userId && !item.cancelled_at).map(publicNotification),
-    dueCount: due.length,
-  };
+  return withLocalLock(async () => {
+    const store = await readStore();
+    const due = store.reminderJobs.filter((item) => item.user_id === userId && item.status === "pending" && Date.parse(item.trigger_at) <= before.getTime());
+    for (const reminder of due) {
+      reminder.status = "fired";
+      reminder.updated_at = now;
+      const notification = notificationRecord(userId, reminder, now);
+      const index = store.userNotifications.findIndex((item) => item.id === notification.id);
+      if (index >= 0) store.userNotifications[index] = notification;
+      else store.userNotifications.push(notification);
+    }
+    if (due.length) await writeStore(store);
+    return {
+      notifications: store.userNotifications.filter((item) => item.user_id === userId && !item.cancelled_at).map(publicNotification),
+      dueCount: due.length,
+    };
+  });
 }
 
 async function findReminder(userId, reminderId) {
@@ -172,12 +167,15 @@ export async function snoozeReminder(userId, reminderId, minutes = 10) {
     await supabaseRequest(`user_notifications?reminder_id=eq.${encodeURIComponent(reminder.id)}&user_id=eq.${encodeURIComponent(userId)}`, { method: "PATCH", body: { cancelled_at: nowIso() }, prefer: "return=minimal" });
     return rows?.[0] || { ...reminder, ...patch };
   }
-  const store = await readStore();
-  const index = store.reminderJobs.findIndex((item) => item.id === reminder.id);
-  store.reminderJobs[index] = { ...reminder, ...patch };
-  store.userNotifications.forEach((item) => { if (item.reminder_id === reminder.id && item.user_id === userId) item.cancelled_at = nowIso(); });
-  await writeStore(store);
-  return store.reminderJobs[index];
+  return withLocalLock(async () => {
+    const store = await readStore();
+    const index = store.reminderJobs.findIndex((item) => item.id === reminder.id);
+    if (index < 0) throw Object.assign(new Error("提醒不存在"), { statusCode: 404 });
+    store.reminderJobs[index] = { ...reminder, ...patch };
+    store.userNotifications.forEach((item) => { if (item.reminder_id === reminder.id && item.user_id === userId) item.cancelled_at = nowIso(); });
+    await writeStore(store);
+    return store.reminderJobs[index];
+  });
 }
 
 export async function acknowledgeReminder(userId, reminderId) {
@@ -189,12 +187,15 @@ export async function acknowledgeReminder(userId, reminderId) {
     await supabaseRequest(`user_notifications?reminder_id=eq.${encodeURIComponent(reminder.id)}&user_id=eq.${encodeURIComponent(userId)}`, { method: "PATCH", body: { read_at: updatedAt }, prefer: "return=minimal" });
     return rows?.[0] || { ...reminder, status: "acknowledged", updated_at: updatedAt };
   }
-  const store = await readStore();
-  const index = store.reminderJobs.findIndex((item) => item.id === reminder.id);
-  store.reminderJobs[index] = { ...reminder, status: "acknowledged", updated_at: updatedAt };
-  store.userNotifications.forEach((item) => { if (item.reminder_id === reminder.id && item.user_id === userId) item.read_at = updatedAt; });
-  await writeStore(store);
-  return store.reminderJobs[index];
+  return withLocalLock(async () => {
+    const store = await readStore();
+    const index = store.reminderJobs.findIndex((item) => item.id === reminder.id);
+    if (index < 0) throw Object.assign(new Error("提醒不存在"), { statusCode: 404 });
+    store.reminderJobs[index] = { ...reminder, status: "acknowledged", updated_at: updatedAt };
+    store.userNotifications.forEach((item) => { if (item.reminder_id === reminder.id && item.user_id === userId) item.read_at = updatedAt; });
+    await writeStore(store);
+    return store.reminderJobs[index];
+  });
 }
 
 export async function cancelTaskReminders(userId, rawTaskId) {
@@ -205,16 +206,18 @@ export async function cancelTaskReminders(userId, rawTaskId) {
     await supabaseRequest(`user_notifications?user_id=eq.${encodeURIComponent(userId)}&source_id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: { cancelled_at: cancelledAt }, prefer: "return=minimal" });
     return Boolean(rows?.length);
   }
-  const store = await readStore();
-  let changed = false;
-  store.reminderJobs.forEach((item) => {
-    if (item.user_id === userId && item.task_id === id && ["pending", "fired"].includes(item.status)) {
-      item.status = "cancelled";
-      item.updated_at = cancelledAt;
-      changed = true;
-    }
+  return withLocalLock(async () => {
+    const store = await readStore();
+    let changed = false;
+    store.reminderJobs.forEach((item) => {
+      if (item.user_id === userId && item.task_id === id && ["pending", "fired"].includes(item.status)) {
+        item.status = "cancelled";
+        item.updated_at = cancelledAt;
+        changed = true;
+      }
+    });
+    store.userNotifications.forEach((item) => { if (item.user_id === userId && item.source_id === id) item.cancelled_at = cancelledAt; });
+    await writeStore(store);
+    return changed;
   });
-  store.userNotifications.forEach((item) => { if (item.user_id === userId && item.source_id === id) item.cancelled_at = cancelledAt; });
-  await writeStore(store);
-  return changed;
 }

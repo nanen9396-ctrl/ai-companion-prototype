@@ -10,12 +10,12 @@ export default async function handler(req, res) {
     const { userId } = await requireActiveUser(req);
     if (req.method === "GET") {
       const record = await getUserState(userId);
-      return res.status(200).json({ state: record?.state || null, generation: record?.generation || null, updatedAt: record?.updated_at || null });
+      return res.status(200).json({ state: record?.state || null, generation: record?.generation || null, revision: record?.revision || null, updatedAt: record?.updated_at || null });
     }
     if (req.method === "PUT" || req.method === "POST") {
-      const { state, generation } = parseBody(req);
-      const record = await saveUserState(userId, state, generation);
-      return res.status(200).json({ state: record.state, updatedAt: record.updated_at });
+      const { state, generation, revision, changes } = parseBody(req);
+      const record = await saveUserState(userId, state, generation, revision, changes === true);
+      return res.status(200).json({ state: record.state, revision: record.revision, updatedAt: record.updated_at });
     }
     if (req.method === "DELETE") {
       const { generation } = await deleteUserState(userId);

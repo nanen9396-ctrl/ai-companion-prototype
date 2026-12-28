@@ -1,3 +1,4 @@
+import { changedFields, mergeInbox } from "./cloudState.js";
 import LegacyRecords from "./LegacyRecords.jsx";
 import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
 import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
@@ -383,8 +384,8 @@ export function App() {
         if (!cancelled) setSessionProblem("暂时无法验证账号，请联网后重试。");
       }
     }
-    verify();
-    return () => { cancelled = true; };
+    const timer = setTimeout(verify, 0);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [verified]);
 
   useEffect(() => {
@@ -430,6 +431,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const selectedKey = scopedKey(scope, "selected");
   const [character, setCharacter] = useState(() => companionFor(readLocal(selectedKey, null, sessionStorage)));
   const roleKey = name => scopedKey(scope, character.id + ":" + name);
+  const paymentKey = initialActivation ? roleKey("shopOrder") : legacyKeys.paymentOrder;
+  const paymentContext = useRef(null);
+  const [ownedIds, setOwnedIds] = useState([]);
+  useEffect(() => {
+    paymentContext.current = paymentKey;
+    return () => { paymentContext.current = null; };
+  }, [paymentKey]);
   const memoryKey = roleKey("confirmed");
   const ritualKey = roleKey("ritual");
   const feedbackKey = roleKey("feedback");
@@ -448,12 +456,19 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   function switchCompanion(id) {
     if (pending.current) return;
     const next = companionFor(id);
+    if (next.id === character.id) return;
     try { sessionStorage.setItem(selectedKey, JSON.stringify(next.id)); } catch { /* In-memory selection still works. */ }
     ++livingRoomRequestRef.current;
     setLivingSelection([]);
     setLivingFeedback("");
     setLivingMissionOpen(false);
     setCatalogMissions([]);
+    paymentContext.current = null;
+    if (initialActivation) setPaymentOrder(readLocal(scopedKey(scope, next.id + ":shopOrder"), null));
+    setShopPurchasingId("");
+    setShopPurchaseStatus("");
+    setGiftPreview(null);
+    setGiftReaction("");
     setCharacter(next);
     setDraft("");
     setProposal(null);
@@ -481,7 +496,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("payment") === "return") {
-      const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+      const pendingOrder = loadStoredValue(paymentKey, null);
       return pendingOrder?.kind === "shop" ? "smart" : "me";
     }
     const tab = params.get("tab");
@@ -494,7 +509,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [activationCode, setActivationCode] = useState("");
   const [purchaseStatus, setPurchaseStatus] = useState(activationStatus);
   const [shopPurchaseStatus, setShopPurchaseStatus] = useState("");
-  const [paymentOrder, setPaymentOrder] = useState(() => loadStoredValue(storageKeys.paymentOrder, null));
+  const [paymentOrder, setPaymentOrder] = useState(() => {
+    const order = readLocal(paymentKey, null);
+    if (initialActivation) return order?.kind === "shop" ? order : null;
+    return order?.kind === "shop" ? null : order;
+  });
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [shopPurchasingId, setShopPurchasingId] = useState("");
   const [newTaskTime, setNewTaskTime] = useState("20:00");
@@ -574,7 +593,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [livingFeedback, setLivingFeedback] = useState("");
   const [livingView, setLivingView] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    const pendingOrder = loadStoredValue(storageKeys.paymentOrder, null);
+    const pendingOrder = loadStoredValue(paymentKey, null);
     return params.get("payment") === "return" && pendingOrder?.kind === "shop" ? "shop" : "mission";
   });
   const [livingMissionOpen, setLivingMissionOpen] = useState(false);
@@ -593,6 +612,23 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const cloudWriteRef = useRef(null);
   const generationKey = scopedKey(scope, "stateGeneration");
   const generation = useRef(null);
+  const savedCloud = useRef(null);
+  const initialSnapshot = useRef(null);
+  const revision = useRef(null);
+  const cloudConflict = useRef(false);
+  const conflictKey = scopedKey(scope, "unsynced");
+  const [conflictCopy, setConflictCopy] = useState(() => readLocal(conflictKey, null));
+
+  const latestSnapshot = useRef(null);
+  const previousConflict = useRef(conflictCopy);
+
+  function preserveConflict() {
+    const previous = previousConflict.current;
+    const earlier = previous ? [...(previous.earlier || []), previous.snapshot] : [];
+    const copy = { generation: generation.current, snapshot: latestSnapshot.current, earlier };
+    writeLocal(conflictKey, copy);
+    setConflictCopy(copy);
+  }
   const livingRoomRequestRef = useRef(0);
   const homePortraitTimerRef = useRef(null);
   const homeAudioRef = useRef(null);
@@ -608,6 +644,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const modelState = modelStates[modelTone] || modelStates.calm;
   const outfits = isNanyu ? appearanceOptions : chiyanOutfits;
   const appearanceState = outfits.find((item) => item.key === appearance) || outfits[0];
+  const authorizedGame = useMemo(() => reconcileOwnedShopItems(livingGame, ownedIds), [livingGame, ownedIds]);
   const homeWeather = useMemo(() => inferHomeWeather(messages), [messages]);
   const homeCharacter = resolveHomeCharacter(appearanceState.key, modelState.tone);
 
@@ -675,20 +712,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }, [activation]);
 
   useEffect(() => {
-    if (paymentOrder) {
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(paymentOrder));
-    } else {
-      localStorage.removeItem(storageKeys.paymentOrder);
-    }
-  }, [paymentOrder]);
-
-  useEffect(() => {
     if (!paymentOrder?.orderId || (paymentOrder.kind !== "shop" && isActivated)) return undefined;
+    if (paymentOrder.kind === "shop" && (!isActivated || paymentOrder.characterId !== character.id || paymentOrder.owner !== scope)) return;
     const returnedFromAlipay = new URLSearchParams(window.location.search).get("payment") === "return";
     checkPendingPayment(paymentOrder, !returnedFromAlipay);
     const timer = window.setInterval(() => checkPendingPayment(paymentOrder, true), 4_000);
     return () => window.clearInterval(timer);
-  }, [paymentOrder?.orderId, isActivated]);
+  }, [paymentOrder?.orderId, isActivated, character.id, scope]);
 
   useEffect(() => {
     if (!activation?.sessionToken) return undefined;
@@ -698,7 +728,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "已拥有物品同步失败");
         if (cancelled || !Array.isArray(data.itemIds)) return;
-        setLivingGame((current) => reconcileOwnedShopItems(current, data.itemIds));
+        setOwnedIds(data.itemIds);
       })
       .catch((error) => console.error(error));
     return () => {
@@ -805,9 +835,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (!stateResponse.ok) throw new Error(data.error || "云端记录读取失败");
         if (cancelled) return;
         generation.current = data.generation || null;
+        revision.current = data.revision || null;
+        initialSnapshot.current = null;
+        savedCloud.current = data.state ? {} : null;
+        cloudConflict.current = false;
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
           // from a stale local copy, even if this tab first opened offline.
+          localStorage.removeItem(conflictKey);
           const fields = ["messages", "activities", "preferences", "livingGame", "modelTone", "appearance"];
           for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
           for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
@@ -816,7 +851,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           return;
         }
         sessionValid = true;
-        if (!data.state) return;
+        if (!data.state) {
+          if (generation.current) {
+            setTasks([]);
+            setNotifications([]);
+            setActiveReminder(null);
+          }
+          return;
+        }
         const state = data.state;
         if (Array.isArray(state.messages)) setPrimaryMessages(state.messages);
         if (Array.isArray(state.memories)) setPrimaryMemories(state.memories);
@@ -847,31 +889,48 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     if (!cloudReady || !activation?.sessionToken) return undefined;
-    window.clearTimeout(cloudSaveTimerRef.current);
-    cloudSaveTimerRef.current = window.setTimeout(() => {
-      const state = buildCloudState({
-        messages: keepRecentMessages(primaryMessages),
-        memoryItems: primaryMemories,
-        notifications,
-        preferences: primaryPreferences,
-        tasks,
-        livingGame: primaryLivingGame,
-        modelTone: primaryModelTone,
-        appearance: primaryAppearance,
-        freeMessagesSent,
-      });
-      cloudWriteRef.current = fetch("/api/state", {
+    const snapshot = buildCloudState({
+      messages: keepRecentMessages(primaryMessages),
+      memoryItems: primaryMemories,
+      notifications: notifications.filter(item => !item.reminderId),
+      preferences: primaryPreferences,
+      tasks,
+      livingGame: primaryLivingGame,
+      modelTone: primaryModelTone,
+      appearance: primaryAppearance,
+      freeMessagesSent,
+    });
+    latestSnapshot.current = snapshot;
+    if (!initialSnapshot.current) {
+      initialSnapshot.current = snapshot;
+      if (savedCloud.current) savedCloud.current = snapshot;
+      return;
+    }
+    if (cloudConflict.current) {
+      preserveConflict();
+      return;
+    }
+    async function save() {
+      if (cloudConflict.current) return;
+      const state = changedFields(savedCloud.current, snapshot, initialSnapshot.current);
+      if (!Object.keys(state).length) return;
+      const response = await fetch("/api/state", {
         method: "PUT",
         headers: sessionHeaders(true),
-        body: JSON.stringify({ state, generation: generation.current }),
-      }).then(response => {
-        if (response.status === 409) {
-          setCloudReady(false);
-          setNotice("云端记录已变更，当前页面已停止同步，请刷新。");
-        } else if (!response.ok) {
-          setNotice("本机记录尚未同步，请检查网络。");
-        }
-      }).catch(() => setNotice("本机记录尚未同步，请检查网络。"));
+        body: JSON.stringify({ state, changes: true, generation: generation.current, revision: revision.current }),
+      });
+      if (response.status === 409) {
+        cloudConflict.current = true;
+        preserveConflict();
+        return;
+      }
+      if (!response.ok) throw new Error("Cloud sync failed");
+      revision.current = (await response.json()).revision;
+      savedCloud.current = snapshot;
+    }
+    cloudSaveTimerRef.current = window.setTimeout(() => {
+      cloudWriteRef.current = Promise.resolve(cloudWriteRef.current).then(save)
+        .catch(() => setNotice("本机记录尚未同步，请检查网络。"));
     }, 1200);
     return () => window.clearTimeout(cloudSaveTimerRef.current);
   }, [
@@ -900,7 +959,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     function checkDueTasks() {
-      if (isActivated && cloudReady && navigator.onLine) return;
+      if (isActivated && (restoring || (cloudReady && navigator.onLine))) return;
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
       const current = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -922,14 +981,17 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     checkDueTasks();
     const timer = window.setInterval(checkDueTasks, 30000);
     return () => window.clearInterval(timer);
-  }, [cloudReady, isActivated, notifiedTaskKeys, tasks]);
+  }, [cloudReady, isActivated, restoring, notifiedTaskKeys, tasks]);
 
   useEffect(() => {
     if (!isActivated || !cloudReady) return undefined;
     const token = activation.sessionToken;
     let stopped = false;
 
+    let polling = false;
     async function pullDue() {
+      if (polling || stopped || document.visibilityState !== "visible") return;
+      polling = true;
       try {
         const data = await fetchDueReminders(token);
         if (stopped || !Array.isArray(data.notifications)) return;
@@ -944,10 +1006,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           tab: "record",
           view: "schedule",
         }));
-        setNotifications((current) => [
-          ...remote,
-          ...current.filter((item) => !remote.some((entry) => entry.id === item.id)),
-        ].slice(0, 30));
+        setNotifications(current => mergeInbox(current, remote));
         const due = data.notifications.find((item) => !item.readAt);
         if (due) {
           setActiveReminder((current) => current || {
@@ -963,6 +1022,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         }
       } catch {
         // Local reminders remain available while offline.
+      } finally {
+        polling = false;
       }
     }
 
@@ -981,7 +1042,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     if (!isActivated || !cloudReady) return;
     const now = Date.now();
     tasks.filter((task) => !task.done && Date.parse(taskTriggerAt(task.time)) > now).forEach((task) => {
-      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone(), fetch, generation.current).catch(() => {});
     });
   }, [activation?.sessionToken, cloudReady, isActivated]);
 
@@ -1136,7 +1197,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   function selectOwnedOutfit(outfitId) {
     setLivingGame((current) => {
-      if (outfitId !== "home" && !current.giftedIds.includes(outfitId)) return current;
+      if (outfitId !== "home" && !ownedIds.includes(outfitId)) return current;
       const outfitName = outfitId === "home"
         ? "夜居衬衫"
         : livingShopItems.find((item) => item.id === outfitId)?.name || "新衣服";
@@ -1160,13 +1221,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   function toggleOwnedLivingItem(item) {
+    if (!ownedIds.includes(item.id)) return;
     setLivingGame((current) => {
       const wasActive = item.category === "外观"
         ? current.outfitId === item.id
         : item.category === "礼物"
           ? current.giftId === item.id
           : current.decorId === item.id;
-      const next = toggleOwnedShopItem(current, item);
+      const next = toggleOwnedShopItem(reconcileOwnedShopItems(current, ownedIds), item);
       if (next === current) return current;
       const detail = wasActive
         ? item.category === "外观"
@@ -1255,7 +1317,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       const next = { ...task, done: !task.done };
       if (activation?.sessionToken) {
         if (next.done) cancelTaskReminder(activation.sessionToken, task.id).catch(() => {});
-        else upsertTaskReminder(activation.sessionToken, next, taskTriggerAt(next.time), taskTimezone()).catch(() => {});
+        else upsertTaskReminder(activation.sessionToken, next, taskTriggerAt(next.time), taskTimezone(), fetch, generation.current).catch(() => {});
       }
       return next;
     }));
@@ -1275,7 +1337,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     };
     setTasks((current) => [...current, task].sort((a, b) => a.time.localeCompare(b.time)));
     if (activation?.sessionToken) {
-      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone()).catch(() => {});
+      upsertTaskReminder(activation.sessionToken, task, taskTriggerAt(task.time), taskTimezone(), fetch, generation.current).catch(() => {});
     }
     setNewTaskTitle("");
     setNewTaskNote("");
@@ -1452,6 +1514,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   async function clearCompanionData() {
+    setActiveReminder(null);
     setCloudReady(false);
     window.clearTimeout(cloudSaveTimerRef.current);
     await cloudWriteRef.current;
@@ -1563,6 +1626,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      if (paymentContext.current !== paymentKey) return;
       const nextOrder = {
         orderId: data.orderId,
         checkoutToken: data.checkoutToken,
@@ -1570,7 +1634,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         kind: "activation",
         status: "pending",
       };
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
       setPaymentOrder(nextOrder);
       setPurchaseStatus(`正在前往支付宝，请在收银台确认金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1592,15 +1656,17 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "支付订单创建失败");
+      if (paymentContext.current !== paymentKey) return;
       const nextOrder = {
+        owner: scope,
+        characterId: character.id,
         orderId: data.orderId,
-        checkoutToken: data.checkoutToken,
         productId: data.productId,
         itemId: data.itemId,
         kind: "shop",
         status: "pending",
       };
-      localStorage.setItem(storageKeys.paymentOrder, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
       setPaymentOrder(nextOrder);
       setShopPurchaseStatus(`正在前往支付宝，请确认「${item.name}」金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1611,16 +1677,30 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   }
 
   async function checkPendingPayment(order = paymentOrder, silent = false) {
-    if (!order?.orderId || !order?.checkoutToken || paymentCheckRef.current) return false;
+    if (!order?.orderId || paymentCheckRef.current) return false;
+    const shop = order.kind === "shop";
+    if (shop && (!isActivated || order.owner !== scope || order.characterId !== character.id)) return false;
+    if (!shop && (isActivated || !order.checkoutToken)) return false;
+    const stillCurrent = () => paymentContext.current === paymentKey &&
+      readLocal(paymentKey, null)?.orderId === order.orderId;
     paymentCheckRef.current = true;
     const setStatus = order.kind === "shop" ? setShopPurchaseStatus : setPurchaseStatus;
     if (!silent) setStatus("正在向支付宝确认支付结果…");
     try {
-      const params = new URLSearchParams({ order_id: order.orderId, token: order.checkoutToken });
+      const params = new URLSearchParams({ order_id: order.orderId });
+      if (!shop) params.set("token", order.checkoutToken);
       if (!silent) params.set("verify", "1");
-      const response = await fetch(`/api/payment?${params}`);
+      const response = await fetch(`/api/payment?${params}`, { headers: shop ? sessionHeaders() : {} });
       const data = await response.json().catch(() => ({}));
+      if (!stillCurrent()) return false;
       if (!response.ok) throw new Error(data.error || "订单查询失败");
+      if (data.status === "closed" || data.status === "refunded") {
+        localStorage.removeItem(paymentKey);
+        setPaymentOrder(null);
+        setShopPurchasingId("");
+        setStatus("该订单已结束，可重新购买。");
+        return false;
+      }
       setPaymentOrder((current) => current ? { ...current, status: data.status } : current);
       if (data.status !== "fulfilled") {
         setStatus(data.verificationPending
@@ -1630,9 +1710,15 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
             : "尚未收到付款结果。完成支付后会自动激活。");
         return false;
       }
-      if (data.itemId) {
+      if (shop) {
+        if (data.itemId !== order.itemId || data.orderId !== order.orderId) return false;
+        const ownership = await fetch("/api/shop", { headers: sessionHeaders() });
+        const owned = await ownership.json();
+        if (!stillCurrent() || !ownership.ok || !Array.isArray(owned.itemIds) || !owned.itemIds.includes(data.itemId)) return false;
+        setOwnedIds(owned.itemIds);
         const item = livingShopItems.find((entry) => entry.id === data.itemId);
         if (!item) throw new Error("付款已确认，但商品资料暂时不可用");
+        localStorage.removeItem(paymentKey);
         experienceGift(item);
         setPaymentOrder(null);
         setShopPurchasingId("");
@@ -1642,7 +1728,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         window.history.replaceState({}, "", `${window.location.pathname}?tab=smart`);
         return true;
       }
-      if (!data.activationCode) throw new Error("付款已确认，但激活码尚未发放");
+      if (data.itemId || !data.activationCode) throw new Error("付款已确认，但激活码尚未发放");
       setActivationCode(data.activationCode);
       setPurchaseStatus("支付成功，正在为你绑定永久陪伴席位…");
       return redeemActivation(data.activationCode, true);
@@ -1812,7 +1898,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         preferences,
         profile: userProfile,
         devices,
-        livingContext: livingGame,
+        livingContext: authorizedGame,
       }, {
         headers: { ...sessionHeaders(true), "X-Anonymous-Id": getAnonymousId() },
         signal: controller.signal,
@@ -1895,6 +1981,24 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   return (
     <main className="app-shell">
+      {conflictCopy && <aside className="sync-warning" role="alert">
+        另一设备已更新记录，本机改动未上传。请导出副本后刷新核对。
+        <button type="button" onClick={() => {
+          const records = conflictCopy.earlier?.length
+            ? { ...conflictCopy.snapshot, earlier: conflictCopy.earlier }
+            : conflictCopy.snapshot;
+          const url = URL.createObjectURL(new Blob([JSON.stringify(records)], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "乙伴-未同步记录.json";
+          link.click();
+          URL.revokeObjectURL(url);
+          localStorage.removeItem(conflictKey);
+          previousConflict.current = null;
+          setConflictCopy(null);
+          if (cloudConflict.current) window.location.reload();
+        }}>导出未同步记录</button>
+      </aside>}
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
@@ -2196,7 +2300,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         <LivingGamePanel
           mission={activeLivingMission}
           visibleMissions={visibleLivingMissions}
-          livingGame={livingGame}
+          livingGame={authorizedGame}
           selection={livingSelection}
           feedback={livingFeedback}
           view={livingView}

@@ -43,3 +43,12 @@ export function nowIso() {
 export function makeId(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
+
+// Serialize read/modify/write operations in the local fixture process.
+// Hosted requests use database constraints and transactions instead.
+let tail = Promise.resolve();
+export function withLocalLock(operation) {
+  const result = tail.then(operation);
+  tail = result.catch(() => {});
+  return result;
+}

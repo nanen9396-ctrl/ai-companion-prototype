@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getShopItemByProductId } from "../../shared/shopCatalog.js";
-import { nowIso, readStore, writeStore } from "./jsonStore.js";
+import { nowIso, readStore, writeStore, withLocalLock } from "./jsonStore.js";
 import { hasSupabase, supabaseRequest } from "./supabase.js";
 
 export const activationProduct = Object.freeze({
@@ -74,10 +74,27 @@ export async function createPaymentOrder(
     return rows?.[0] || order;
   }
 
+  return withLocalLock(async () => {
+    const store = await readStore();
+    if (userId && store.paymentOrders.some(row => row.user_id === userId &&
+        row.product_id === product.id && ["pending", "paid", "fulfilled"].includes(row.status))) {
+      throw Object.assign(new Error("已有订单"), { statusCode: 409 });
+    }
+    store.paymentOrders.push(order);
+    await writeStore(store);
+    return order;
+  });
+}
+
+export async function pendingShopOrder(userId, productId) {
+  if (hasSupabase()) {
+    const rows = await supabaseRequest(
+      `payment_orders?user_id=eq.${encodeURIComponent(userId)}&product_id=eq.${encodeURIComponent(productId)}&status=eq.pending&select=id,amount_cents&limit=1`,
+    );
+    return rows?.[0];
+  }
   const store = await readStore();
-  store.paymentOrders.push(order);
-  await writeStore(store);
-  return order;
+  return store.paymentOrders.find(row => row.user_id === userId && row.product_id === productId && row.status === "pending");
 }
 
 export async function getPaymentOrder(orderId) {

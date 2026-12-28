@@ -24,7 +24,7 @@ export default async function handler(req, res) {
     }
     if (req.method === "POST") {
       const body = parseBody(req);
-      if (body.action === "upsert") return res.status(200).json({ reminder: await upsertReminder(userId, body) });
+      if (body.action === "upsert") return res.status(200).json({ reminder: await upsertReminder(userId, body, body.generation ?? null) });
       if (body.action === "snooze") return res.status(200).json({ reminder: await snoozeReminder(userId, body.reminderId, body.minutes) });
       if (body.action === "acknowledge") return res.status(200).json({ reminder: await acknowledgeReminder(userId, body.reminderId) });
       return res.status(400).json({ error: "提醒操作无效" });

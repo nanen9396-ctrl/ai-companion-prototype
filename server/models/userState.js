@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { nowIso, readStore, writeStore } from "./jsonStore.js";
+import { nowIso, readStore, writeStore, withLocalLock } from "./jsonStore.js";
 import { hasSupabase, supabaseRequest } from "./supabase.js";
 
 const MAX_STATE_BYTES = 256 * 1024;
@@ -75,12 +75,12 @@ export function sanitizeUserState(input = {}) {
 // no generation and may only update rows that have never been cleared.
 function publicRecord(record) {
   if (!record) return null;
-  const { _generation, _cleared, ...state } = record.state || {};
-  return { state: _cleared ? null : state, generation: _generation || null, updated_at: record.updated_at };
+  const { _generation, _cleared, _revision, ...state } = record.state || {};
+  return { state: _cleared ? null : state, generation: _generation || null, revision: _revision || null, updated_at: record.updated_at };
 }
 
 function staleState() {
-  const error = new Error("记录已在其它页面清空，请刷新后继续。");
+  const error = new Error("记录已在其它页面更新，请先核对最新记录。");
   error.statusCode = 409;
   return error;
 }
@@ -94,40 +94,47 @@ export async function getUserState(userId) {
   return publicRecord(store.userStates.find(item => item.user_id === userId));
 }
 
-let localWrites = Promise.resolve();
-
-function saveLocal(record, generation, clearing = false) {
-  const write = localWrites.then(async () => {
+function saveLocal(record, generation, revision, clearing = false) {
+  return withLocalLock(async () => {
     const store = await readStore();
     const index = store.userStates.findIndex(item => item.user_id === record.user_id);
-    const current = store.userStates[index]?.state?._generation || null;
-    if (!clearing && current !== generation) throw staleState();
+    const current = store.userStates[index]?.state;
+    if (!clearing && ((current?._generation || null) !== generation || (current?._revision || null) !== revision)) {
+      throw staleState();
+    }
     if (index >= 0) store.userStates[index] = record;
     else store.userStates.push(record);
+    if (clearing) {
+      store.reminderJobs = store.reminderJobs.filter(row => row.user_id !== record.user_id);
+      store.userNotifications = store.userNotifications.filter(row => row.user_id !== record.user_id);
+    }
     await writeStore(store);
     return publicRecord(record);
   });
-  localWrites = write.catch(() => {});
-  return write;
 }
 
-export async function saveUserState(userId, input, generation = null) {
-  if (generation !== null && (typeof generation !== "string" || !/^[a-f0-9-]{36}$/.test(generation))) {
-    throw staleState();
-  }
-  const state = sanitizeUserState(input);
-  if (generation) state._generation = generation;
-  const record = { user_id: userId, state, updated_at: nowIso() };
-  if (!hasSupabase()) return saveLocal(record, generation);
+function validVersion(value) {
+  return value === null || (typeof value === "string" && /^[a-f0-9-]{36}$/.test(value));
+}
 
-  // A single filtered update prevents a concurrent DELETE from being undone.
+export async function saveUserState(userId, input, generation = null, revision = null, changes = false) {
+  if (!validVersion(generation) || !validVersion(revision)) throw staleState();
+  const current = changes ? await getUserState(userId) : null;
+  if (changes && ((current?.generation || null) !== generation || (current?.revision || null) !== revision)) throw staleState();
+  const state = sanitizeUserState(changes ? { ...current?.state, ...input } : input);
+  if (generation) state._generation = generation;
+  state._revision = randomUUID();
+  const record = { user_id: userId, state, updated_at: nowIso() };
+  if (!hasSupabase()) return saveLocal(record, generation, revision);
+
   const match = generation ? "eq." + generation : "is.null";
+  const version = revision ? "eq." + revision : "is.null";
   const rows = await supabaseRequest(
-    `user_states?user_id=eq.${encodeURIComponent(userId)}&state->>_generation=${match}`,
+    `user_states?user_id=eq.${encodeURIComponent(userId)}&state->>_generation=${match}&state->>_revision=${version}`,
     { method: "PATCH", body: { state, updated_at: record.updated_at }, prefer: "return=representation" },
   );
   if (rows?.length) return publicRecord(rows[0]);
-  if (!generation) {
+  if (!generation && !revision) {
     const inserted = await supabaseRequest("user_states?on_conflict=user_id", {
       method: "POST", body: record, prefer: "resolution=ignore-duplicates,return=representation",
     });
@@ -139,9 +146,9 @@ export async function saveUserState(userId, input, generation = null) {
 export async function deleteUserState(userId) {
   const state = { _generation: randomUUID(), _cleared: true };
   const record = { user_id: userId, state, updated_at: nowIso() };
-  if (!hasSupabase()) return saveLocal(record, null, true);
-  await supabaseRequest("user_states?on_conflict=user_id", {
-    method: "POST", body: record, prefer: "resolution=merge-duplicates,return=minimal",
+  if (!hasSupabase()) return saveLocal(record, null, null, true);
+  await supabaseRequest("rpc/clear_companion_records", {
+    method: "POST", body: { p_user_id: userId, p_generation: state._generation },
   });
   return publicRecord(record);
 }

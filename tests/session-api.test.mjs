@@ -82,3 +82,22 @@ test("activation sessions can be renewed and revoked", async () => {
 test.after(async () => {
   await rm(storePath, { force: true });
 });
+
+test("a signed session upgrades once and both credentials stay invalid after revocation", async () => {
+  const { createSessionToken } = await import("../server/auth.js");
+  const { readStore } = await import("../server/models/jsonStore.js");
+  const user = (await readStore()).users[0];
+  const token = createSessionToken(user);
+  const replies = await Promise.all([invoke(sessionHandler, { token }), invoke(sessionHandler, { token })]);
+  assert.equal(replies.filter(r => r.statusCode === 200).length, 1);
+  const upgraded = replies.find(r => r.statusCode === 200).body.sessionToken;
+  assert.ok(upgraded);
+  assert.equal((await invoke(sessionHandler, { token })).statusCode, 401);
+  assert.equal((await invoke(sessionHandler, { token: upgraded, method: "DELETE" })).statusCode, 200);
+  for (const credential of [token, upgraded]) {
+    assert.equal((await invoke(sessionHandler, { token: credential })).statusCode, 401);
+  }
+  const remaining = createSessionToken(user, { now: Date.now() - 1000 });
+  assert.equal((await invoke(sessionHandler, { token: remaining, method: "DELETE" })).statusCode, 200);
+  assert.equal((await invoke(sessionHandler, { token: remaining })).statusCode, 401);
+});

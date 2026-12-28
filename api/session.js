@@ -20,9 +20,13 @@ export default async function handler(req, res) {
     const auth = await requireActiveUser(req);
     const requestToken = sessionTokenFromRequest(req);
 
+    const migrate = (revoke = false) => createUserSession({ id: auth.userId }, req, {
+      legacyToken: requestToken, revoke,
+    });
+
     if (req.method === "GET") {
       const upgraded = auth.legacy
-        ? await createUserSession({ id: auth.userId }, req)
+        ? await migrate()
         : null;
       const currentSessionId = upgraded?.sessionId || auth.sessionId;
       const sessions = (await listSessions(auth.userId)).map((session) => ({
@@ -41,7 +45,7 @@ export default async function handler(req, res) {
 
     if (req.method === "PATCH" || req.method === "PUT") {
       const renewed = auth.legacy
-        ? await createUserSession({ id: auth.userId }, req)
+        ? await migrate()
         : await renewSession(requestToken);
       if (!renewed) return res.status(401).json({ error: "会话已失效，请重新激活" });
       return res.status(200).json({
@@ -56,7 +60,7 @@ export default async function handler(req, res) {
       const revoked = body.id
         ? await revokeSessionById(auth.userId, String(body.id))
         : auth.legacy
-          ? true
+          ? Boolean(await migrate(true))
           : await revokeSessionByToken(auth.userId, requestToken);
       if (!revoked) return res.status(404).json({ error: "会话不存在或已经退出" });
       return res.status(200).json({ ok: true, current: !body.id || body.id === auth.sessionId });

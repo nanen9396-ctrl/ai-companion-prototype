@@ -3,6 +3,7 @@ import { getUserById } from "./models/user.js";
 import {
   createSession,
   findSessionByToken,
+  hasMigrated,
   sessionDeviceLabel,
   touchSession,
 } from "./models/session.js";
@@ -32,8 +33,10 @@ export function verifySessionToken(token, options = {}) {
   try {
     const secret = options.secret || configuredSecret();
     if (!secret || !token) return null;
-    const [payload, providedSignature, extra] = String(token).split(".");
-    if (!payload || !providedSignature || extra) return null;
+    const parts = String(token).split(".");
+    if (parts.length !== 2) return null;
+    const [payload, providedSignature] = parts;
+    if (!payload || !providedSignature) return null;
     const expected = Buffer.from(signature(payload, secret));
     const provided = Buffer.from(providedSignature);
     if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) return null;
@@ -65,6 +68,11 @@ export async function createUserSession(user, req, options = {}) {
 }
 
 export async function resolveSessionToken(token, options = {}) {
+  if (token?.includes(".")) {
+    const legacy = verifySessionToken(token, options);
+    if (!legacy || await hasMigrated(token)) return null;
+    return { ...legacy, sessionId: null, expiresAt: new Date(legacy.exp).toISOString(), legacy: true };
+  }
   const opaque = await findSessionByToken(token, options);
   if (opaque) {
     const session = await touchSession(opaque, options);
@@ -76,8 +84,7 @@ export async function resolveSessionToken(token, options = {}) {
     };
   }
 
-  const legacy = verifySessionToken(token, options);
-  return legacy ? { ...legacy, sessionId: null, expiresAt: new Date(legacy.exp).toISOString(), legacy: true } : null;
+  return null;
 }
 
 export async function requireUser(req) {

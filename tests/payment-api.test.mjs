@@ -1,3 +1,4 @@
+import { AlipaySdk } from "alipay-sdk";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -328,6 +329,7 @@ test("an activated user can buy a server-priced heart-shop item", async () => {
   assert.deepEqual(await listOwnedShopItems(user.id), ["white-roses"]);
 
   const status = await invoke(paymentHandler, {
+    headers: { authorization: `Bearer ${session.token}` },
     url: `/api/payment?order_id=${created.body.orderId}&token=${created.body.checkoutToken}`,
   });
   assert.equal(status.body.status, "fulfilled");
@@ -352,4 +354,37 @@ test("heart-shop checkout requires an active user session", async () => {
 
 test.after(async () => {
   await rm(storePath, { force: true });
+});
+
+
+test("shop retries resume one pending order and only the buyer can recover it", async (t) => {
+  let trade_status = "WAIT_BUYER_PAY";
+  t.mock.method(AlipaySdk.prototype, "exec", async () => ({ code: "10000", trade_status }));
+  async function buyer() {
+    const identity = createPaymentIdentity();
+    await createPaymentOrder(identity);
+    const order = await fulfillPaymentOrder({
+      orderId: identity.orderId, providerTradeNo: "fixture-" + identity.orderId, amountCents: 500,
+    });
+    const user = await activateUser(order.activation_code);
+    const session = await createUserSession(user, { headers: {} });
+    return { authorization: "Bearer " + session.token, "x-anonymous-id": user.id };
+  }
+  const first = await buyer();
+  const other = await buyer();
+  const purchase = () => invoke(paymentHandler, {
+    method: "POST", headers: first, body: { action: "create", productId: "heart_shop__music-box" },
+  });
+  const created = await purchase();
+  const resumed = await purchase();
+  assert.equal(created.statusCode, 201);
+  assert.equal(resumed.body.orderId, created.body.orderId);
+  const url = "/api/payment?order_id=" + created.body.orderId;
+  assert.equal((await invoke(paymentHandler, { url, headers: other })).statusCode, 404);
+  assert.equal((await invoke(paymentHandler, { url, headers: first })).body.status, "pending");
+  trade_status = "TRADE_CLOSED";
+  const replacement = await purchase();
+  assert.equal(replacement.statusCode, 201);
+  assert.notEqual(replacement.body.orderId, created.body.orderId);
+  assert.equal((await getPaymentOrder(created.body.orderId)).status, "closed");
 });

@@ -110,7 +110,8 @@ test("old writes cannot revive an account's cleared state, including after a lat
   const first = await invoke(activate, { code: "INTEGRATION-A" });
   const auth = { authorization: "Bearer " + first.data.sessionToken };
   const stale = { state: { messages: [{ from: "me", text: "删除前的合成记录" }] } };
-  assert.equal((await invoke(state, stale, auth, "PUT")).code, 200);
+  const before = await invoke(state, null, auth, "GET");
+  assert.equal((await invoke(state, { ...stale, revision: before.data.revision }, auth, "PUT")).code, 200);
   const cleared = await invoke(state, null, auth, "DELETE");
   assert.ok(cleared.data.generation);
   const empty = await invoke(state, null, auth, "GET");
@@ -144,8 +145,8 @@ test("Supabase deletion between a missed update and create cannot be overwritten
       await deleteUserState("fixture");
       return Response.json([]);
     }
-    if (options.headers.Prefer.includes("merge-duplicates")) {
-      row = body;
+    if (endpoint.pathname.endsWith("/clear_companion_records")) {
+      row = { state: { _cleared: true, _generation: body.p_generation } };
       return Response.json([]);
     }
     assert.match(options.headers.Prefer, /ignore-duplicates/);
@@ -155,4 +156,40 @@ test("Supabase deletion between a missed update and create cannot be overwritten
   assert.deepEqual(methods, ["PATCH", "POST", "POST"]);
   assert.equal(row.state._cleared, true);
   assert.ok(!JSON.stringify(row).includes("stale"));
+});
+
+
+test("two clients cannot overwrite a newer conversation with an idle snapshot", async () => {
+  const { getUserState, saveUserState } = await import("../server/models/userState.js");
+  const original = await saveUserState("two-clients", { messages: [{ from: "me", text: "旧记录" }] });
+  const newer = await saveUserState("two-clients", { messages: [{ from: "me", text: "新记录" }] }, null, original.revision, true);
+  await assert.rejects(saveUserState("two-clients", { notifications: [] }, null, original.revision, true), { statusCode: 409 });
+  await saveUserState("two-clients", { preferences: ["gentle"] }, null, newer.revision, true);
+  assert.equal((await getUserState("two-clients")).state.messages[0].text, "新记录");
+});
+
+test("clearing and reminder scheduling are serialized per account", async () => {
+  const { upsertReminder, listDueReminders } = await import("../server/models/reminder.js");
+  const { deleteUserState } = await import("../server/models/userState.js");
+  const task = { id: "one", title: "合成提醒", triggerAt: "2025-01-01T00:00:00Z" };
+  for (const user of ["clear-a", "clear-b"]) await upsertReminder(user, task);
+  assert.equal((await listDueReminders("clear-a")).notifications.length, 1);
+  const [cleared, delayed] = await Promise.allSettled([deleteUserState("clear-a"), upsertReminder("clear-a", task)]);
+  assert.equal(delayed.reason.statusCode, 409);
+  assert.equal((await listDueReminders("clear-a")).notifications.length, 0);
+  assert.equal((await listDueReminders("clear-b")).notifications.length, 1);
+  await upsertReminder("clear-a", task, cleared.value.generation);
+  assert.equal((await listDueReminders("clear-a")).notifications.length, 1);
+});
+
+test("unchanged polling preserves identity, only edited fields are marked dirty", async () => {
+  const { mergeInbox, changedFields } = await import("../src/cloudState.js");
+  const old = [{ id: "x", reminderId: "r" }];
+  const local = { messages: ["synthetic"], tasks: [] };
+  const edited = { ...local, tasks: [1] };
+  assert.deepEqual(changedFields(null, local, local), {});
+  assert.deepEqual(changedFields(null, edited, local), edited);
+  assert.equal(mergeInbox(old, [...old]), old);
+  assert.deepEqual(mergeInbox(old, []), []);
+  assert.deepEqual(changedFields({ messages: [], tasks: [] }, { messages: [], tasks: [1] }), { tasks: [1] });
 });
