@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 
-// node tests/living-panel.browser.mjs with Playwright on NODE_PATH and optional CHROMIUM_PATH.
-const { chromium } = createRequire(import.meta.url)("playwright");
+// node tests/living-panel.browser.mjs with optional CHROMIUM_PATH.
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
 let browser;
 let script;
@@ -21,10 +21,10 @@ before(async () => {
         const root = createRoot(document.querySelector("main"));
         const mission = livingMissions.find(item => item.id === "window-vase");
         window.changes = [];
-        window.draw = ({ active = true, room = "living", outfit, muted = true, open = false }) => {
+        window.draw = ({ active = true, room = "living", characterId, outfit, muted = true, open = false }) => {
           document.querySelector("main").hidden = !active;
           flushSync(() => root.render(<LivingGamePanel
-            active={active} musicMuted={muted} onToggleMusic={() => draw({ room, muted: !muted })}
+            characterId={characterId} active={active} musicMuted={muted} onToggleMusic={() => draw({ room, muted: !muted })}
             livingGame={{ activeRoom: room, outfitId: "home", completedIds: [], giftedIds: [], keepsakes: [] }}
             giftPreview={livingShopItems.find(item => item.id === outfit)}
             mission={mission} visibleMissions={[mission]} missionOpen={open}
@@ -51,7 +51,7 @@ async function panel(t) {
   await page.route("**/*", route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/") return route.fulfill({ contentType: "text/html", body: "<main></main>" });
-    if (/^\/assets\/[\w-]+\.png$/.test(path)) return route.fulfill({ path: "public" + path });
+    if (/^\/assets\/[\w-]+\.(png|webp)$/.test(path)) return route.fulfill({ path: "public" + path });
     if (/^\/assets\/music\/[\w-]+\.mp3$/.test(path)) return route.fulfill({ path: "public" + path });
     return route.abort();
   });
@@ -106,4 +106,21 @@ test("reselecting a room keeps an unfinished mission; switching still works", as
   await page.getByRole("button", { name: "厨房", exact: true }).click();
   assert.deepEqual(await page.evaluate(() => changes), ["kitchen"]);
   assert.equal(await page.locator(".house-character").getAttribute("src"), "/assets/living-pose-kitchen.png");
+});
+
+test("bed layers coexist, persist and stay with the selected companion", async t => {
+  const page = await panel(t);
+  await page.evaluate(() => draw({ room: "bedroom" }));
+  await page.getByRole("button", { name: /毛毯预览/ }).click();
+  await page.getByRole("button", { name: /床前灯预览/ }).click();
+  const layers = page.locator(".bed-surface-blanket, .bed-front-lamp-preview");
+  assert.equal(await layers.count(), 2);
+  await page.evaluate(() => draw({ room: "bedroom", characterId: "chiyan" }));
+  assert.equal(await layers.count(), 0);
+  assert.match(await page.locator(".house-character").getAttribute("src"), /model-listening/);
+  await page.evaluate(() => draw({ room: "bedroom" }));
+  assert.equal(await layers.count(), 2);
+  assert.match(await page.evaluate(() => localStorage.getItem("yi.companion:v1:guest:nanyu:bedroomLayers")), /"lamp":true/);
+  await page.getByRole("button", { name: /床前灯预览/ }).click();
+  assert.equal(await layers.count(), 1);
 });

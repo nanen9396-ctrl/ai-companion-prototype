@@ -70,6 +70,6 @@ test("chat bootstrap data is loaded concurrently and room motion stays responsiv
   const chat = await readFile(new URL("../api/chat.js", import.meta.url), "utf8");
   const houseCss = await readFile(new URL("../src/living-house.css", import.meta.url), "utf8");
 
-  assert.match(chat, /Promise\.all\(\[\s*getUserProfile\(userId\),\s*getUserState\(userId\),\s*listDevices\(userId\)/s);
+  assert.match(chat, /Promise\.all\(\[\s*getUserProfile\(userId\),\s*body.livingContext[^,]+getUserState\(userId\),\s*needsDevices \? listDevices\(userId\)/s);
   assert.match(houseCss, /transition:\s*transform\s+(?:180|200|220|240|260)ms/);
 });

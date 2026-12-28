@@ -59,6 +59,18 @@ button {
   overflow-x: hidden;
 }
 
+.session-shell { align-items: center; background: #fbf4f2; }
+.session-card {
+  width: min(90vw, 420px);
+  padding: 32px;
+  border-radius: 24px;
+  background: white;
+  color: #43344d;
+  box-shadow: 0 16px 40px rgba(69, 49, 73, 0.12);
+}
+.session-card strong { font-size: 22px; }
+.session-card p { margin: 18px 0; }
+
 .app-home {
   width: 100%;
   max-width: 1120px;
@@ -3472,6 +3484,41 @@ button {
   }
 }
 
+@media (min-width: 1024px) {
+  .app-home.tab-home {
+    max-width: 1680px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(370px, 0.95fr);
+    column-gap: clamp(24px, 3vw, 56px);
+    align-content: start;
+  }
+  .tab-home .hero, .tab-home .companion-controls, .tab-home .bottom-nav {
+    grid-column: 1 / -1;
+  }
+  .tab-home .model-stage {
+    grid-column: 1;
+    grid-row: 3 / span 3;
+    min-height: min(720px, calc(100dvh - 230px));
+    margin: 0;
+    border-radius: 24px;
+  }
+  .tab-home .today-panel {
+    grid-column: 2;
+    grid-row: 3;
+    width: 100%;
+    margin: 0;
+  }
+  .tab-home .composer {
+    grid-column: 2;
+    grid-row: 4;
+    width: 100%;
+    margin: 16px 0;
+  }
+  .tab-home .model-stage ~ :not(.today-panel):not(.composer):not(.bottom-nav) {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 390px) {
   .app-home {
     padding: 24px 12px 16px;
@@ -3757,3 +3804,15 @@ button {
   text-align: center;
 }
 .sync-warning button { margin-inline: 8px; text-decoration: underline; }
+
+:root { scroll-padding-bottom: calc(80px + var(--keyboard, 0px)); }
+.paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (max-width: 767px) {
+  .app-shell { padding-bottom: var(--keyboard, 0px); }
+  .tab-home .composer:focus-within {
+    bottom: max(calc(58px + env(safe-area-inset-bottom)), var(--keyboard, 0px));
+  }
+}

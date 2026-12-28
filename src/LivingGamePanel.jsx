@@ -22,6 +22,8 @@ import {
 import { ClickSpark } from "./ClickSpark.jsx";
 import { LivingMiniGame } from "./LivingMiniGame.jsx";
 import { productConfig } from "./productConfig.js";
+import { useRoleValue } from "./companionStorage.js";
+import { renderAsset, roomLayers, roomCharacter, propLayers } from "./sceneManifest.js";
 import {
   backgroundMusicVolume,
   balconyAudioTrack,
@@ -30,6 +32,7 @@ import {
   livingAudioTracks,
 } from "./livingAudio.js";
 import {
+  placedItems,
   getHouseTimePhase,
   getPlantCareAvailability,
   getPlantStage,
@@ -88,13 +91,7 @@ const plantStageAssets = Object.fromEntries(
   ["sprout", "leaf", "bud", "bloom"].map((stage) => [stage, `/assets/shared-flower-${stage}.png`]),
 );
 
-const scenePropAssets = {
-  "white-roses": "/assets/living-scene-white-roses.png",
-  "music-box": "/assets/living-scene-music-box.png",
-  "ink-pen": "/assets/living-scene-ink-pen.png",
-  "window-lamp": "/assets/living-scene-window-lamp.png",
-  "reading-chair": "/assets/living-scene-reading-chair.png",
-};
+const availablePropIds = new Set(["white-roses", "music-box", "ink-pen", "window-lamp", "reading-chair"]);
 
 const shopCategories = ["外观", "礼物", "布置"];
 
@@ -121,6 +118,8 @@ function playRoomMusic(audio, track) {
 }
 
 export function LivingGamePanel({
+  characterId = "nanyu",
+  accountScope = "guest",
   mission,
   visibleMissions,
   livingGame,
@@ -149,6 +148,9 @@ export function LivingGamePanel({
   onToggleMusic = () => {},
   active = true,
 }) {
+  const [bedroomLayers, setBedroomLayers] = useRoleValue(accountScope, characterId, "bedroomLayers", () => ({
+    blanket: false, lamp: false,
+  }));
   const [closetOpen, setClosetOpen] = useState(false);
   const [ownedOpen, setOwnedOpen] = useState(false);
   const [plantOpen, setPlantOpen] = useState(false);
@@ -164,17 +166,17 @@ export function LivingGamePanel({
   const completed = livingGame.completedIds.includes(mission.id);
   const selectedItem = giftPreview || livingShopItems[0];
   const previewOutfitId = giftPreview?.category === "外观" ? giftPreview.id : livingGame.outfitId;
-  const characterSrc = previewOutfitId === "home"
+  const nanyuSrc = previewOutfitId === "home"
     ? roomPoseAssets[activeRoom.id]
     : outfitPoseAssets[previewOutfitId]?.[activeRoom.id] || outfitAssets[previewOutfitId] || outfitAssets.home;
-  const giftItem = giftPreview?.category === "礼物"
-    ? giftPreview
-    : livingShopItems.find((item) => item.id === livingGame.giftId);
-  const decorItem = giftPreview?.category === "布置"
-    ? giftPreview
-    : livingShopItems.find((item) => item.id === livingGame.decorId);
-  const showGift = giftItem?.sceneRoom === activeRoom.id;
-  const showDecor = decorItem?.sceneRoom === activeRoom.id;
+  const characterSrc = characterId === "chiyan" ? "/assets/model-listening.webp" : nanyuSrc;
+  const layer = roomLayers[activeRoom.id];
+  const anchor = layer[layer.pose];
+  const background = timePhase === "day" ? layer.background : layer.night;
+  const pose = roomCharacter(characterId, activeRoom.id, previewOutfitId, layer.pose);
+  const visibleProps = livingShopItems.filter(item => item.sceneRoom === activeRoom.id &&
+    (placedItems(livingGame).includes(item.id) || giftPreview?.id === item.id));
+  const wallpaper = visibleProps.some(item => item.id === "blue-wallpaper");
   const ownedOutfits = [
     defaultOutfit,
     ...livingShopItems.filter((item) => item.category === "外观" && livingGame.giftedIds.includes(item.id)),
@@ -191,7 +193,7 @@ export function LivingGamePanel({
   const stageMissionCount = visibleMissions.length + (activeRoom.id === sharedFlower.room ? 1 : 0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTimePhase(getHouseTimePhase()), 60_000);
+    const timer = window.setInterval(() => !document.hidden && setTimePhase(getHouseTimePhase()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -253,28 +255,35 @@ export function LivingGamePanel({
 
   function isItemActive(item) {
     if (item.category === "外观") return livingGame.outfitId === item.id;
-    if (item.category === "礼物") return livingGame.giftId === item.id;
-    return livingGame.decorId === item.id;
+    return placedItems(livingGame).includes(item.id);
   }
 
   return (
     <section className="living-game" aria-label="共同生活模拟小屋">
       <ClickSpark>
         <section
-          className={`living-house-stage room-${activeRoom.id} time-${timePhase} ${showDecor ? `preview-decor-${decorItem.id}` : ""}`}
+          className={`living-house-stage room-${activeRoom.id} time-${timePhase} ${visibleProps.map(item => "preview-decor-" + item.id).join(" ")}`}
+          style={{ "--foot-x": `${anchor.x}%`, "--foot-y": `${anchor.y}%` }}
           data-time-phase={timePhase}
           aria-labelledby="living-house-title"
         >
-          <img
-            className="house-map"
-            loading={sceneLoading}
-            src={timePhase === "day" ? "/assets/living-house-day.png" : "/assets/living-house-v2.png"}
-            alt={`${timePhase === "day" ? "白天" : "夜晚"}的共同小屋，包含客厅、厨房、衣帽间、阳台和卧室`}
-          />
-          {showDecor && decorItem.id === "blue-wallpaper" && (
+          {renderAsset(background)
+            ? <img className="house-room-art" src={background} alt={activeRoom.label} loading={sceneLoading} />
+            : <div className="house-room-placeholder" role="img"
+            aria-label={`${activeRoom.label}的独立场景底图待 Muse 素材`}
+            data-pending-art={background} />}
+          {wallpaper && (
             <div className="deepsea-wallpaper-layer" role="img" aria-label="衣帽间已换上深海壁纸" />
           )}
+          {!renderAsset(background) && <span className="house-pending-art">房间底图待 Muse 素材</span>}
           <div className="house-vignette" />
+          {renderAsset(layer.foreground) && <img className="house-foreground" src={layer.foreground} alt="" />}
+          {activeRoom.id === "bedroom" && bedroomLayers.blanket && (
+            <div className="bed-surface-blanket" data-pending-art={propLayers["bed-blanket"]} role="img" aria-label="床面毛毯预览，待素材" />
+          )}
+          {activeRoom.id === "bedroom" && bedroomLayers.lamp && (
+            <div className="bed-front-lamp-preview" data-pending-art={propLayers["bed-front-lamp"]} data-light={propLayers["bed-light"]} role="img" aria-label="床前灯暖光预览，待素材" />
+          )}
 
           <header className="house-toolbar">
             <div>
@@ -286,6 +295,17 @@ export function LivingGamePanel({
               {musicMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
           </header>
+          {activeRoom.id === "bedroom" && <div className="bedroom-layer-controls">
+            {[
+              ["blanket", "毛毯预览"],
+              ["lamp", "床前灯预览"],
+            ].map(([layer, label]) => (
+              <button key={layer} type="button" aria-pressed={bedroomLayers[layer]}
+                onClick={() => setBedroomLayers(current => ({ ...current, [layer]: !current[layer] }))}>
+                {label} · 待素材
+              </button>
+            ))}
+          </div>}
 
           <audio
             ref={audioRef}
@@ -301,22 +321,19 @@ export function LivingGamePanel({
           <img
             className={`house-character ${previewOutfitId === "home" ? "" : "outfit-room-pose"}`}
             loading={sceneLoading}
-            src={characterSrc}
-            alt={`${productConfig.companionName}在${activeRoom.label}中`}
+            src={renderAsset(pose, characterSrc)}
+            alt={`${characterId === "chiyan" ? "迟砚" : productConfig.companionName}在${activeRoom.label}中`}
+            data-pending-art={renderAsset(pose) ? undefined : pose}
             {...(previewOutfitId === "home" ? {} : { "data-outfit-pose": `${previewOutfitId}:${activeRoom.id}` })}
           />
+          {characterId === "chiyan" && !renderAsset(pose) && <span className="house-pending-art">迟砚小屋姿态待 Muse 素材</span>}
 
-          {showGift && (
-            <figure className={`house-scene-prop gift-${giftItem.id}`} role="img" aria-label={`${giftItem.name}已放入小屋`}>
-              <img loading={sceneLoading} src={scenePropAssets[giftItem.id]} alt="" />
+          {visibleProps.filter(item => availablePropIds.has(item.id)).map(item => (
+            <figure key={item.id} className={`house-scene-prop ${item.category === "礼物" ? "gift" : "decor"}-${item.id}`}
+              role="img" aria-label={`${item.name}小屋预览`}>
+              <img loading={sceneLoading} src={propLayers[item.id]} alt="" />
             </figure>
-          )}
-
-          {showDecor && scenePropAssets[decorItem.id] && (
-            <figure className={`house-scene-prop decor-${decorItem.id}`} role="img" aria-label={`${decorItem.name}已布置在小屋中`}>
-              <img loading={sceneLoading} src={scenePropAssets[decorItem.id]} alt="" />
-            </figure>
-          )}
+          ))}
 
           {view === "mission" && visibleMissions.map((item, index) => {
             const location = item.location || missionLocations[item.id];
@@ -432,7 +449,7 @@ export function LivingGamePanel({
                           onClick={() => onSelectOwnedOutfit(item.id)}
                           aria-pressed={active}
                         >
-                          <span><img src={outfitAssets[item.id]} alt="" /></span>
+                          <span>{characterId === "chiyan" ? "待素材" : <img src={outfitAssets[item.id]} alt="" />}</span>
                           <strong>{item.name}</strong>
                           <small>{active ? "正在穿" : "换上"}</small>
                         </button>

@@ -1,3 +1,4 @@
+import { claimTurn } from "../server/chatTurn.js";
 import { chatOutput, readCompletion } from "../server/stream.js";
 import { companionFor } from "../shared/companions.js";
 import { normalizeMessages } from "../shared/conversation.js";
@@ -266,6 +267,7 @@ async function callDeepSeek(apiKey, payload, context) {
       }),
     });
 
+    context.timings.upstream = Date.now() - startedAt;
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error("DeepSeek API error");
@@ -432,14 +434,20 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
+  const started = Date.now();
+  const timings = { auth: 0, db: 0, tool: 0, upstream: 0 };
   let usage;
+  let turn;
+  let output;
+  let deviceStarted = false;
   try {
     const body = parseBody(req);
     const cleanMessages = normalizeMessages(body?.messages);
     if (!cleanMessages.length) {
       return res.status(400).json({ error: "请发送有效的聊天消息。", code: "INVALID_MESSAGES" });
     }
-    const { respond, progress } = chatOutput(req, res, cleanMessages);
+    output = chatOutput(req, res, cleanMessages, timings, started);
+    const { respond, progress } = output;
     const character = companionFor(body.characterId);
     const name = character.id === "nanyu" ? companionName : character.name;
     const memory = typeof body.memory === "string" && memoryRequest("记住" + body.memory);
@@ -448,16 +456,21 @@ export default async function handler(req, res) {
     const requestToken = sessionTokenFromRequest(req);
     const session = requestToken ? await requireActiveUser(req) : null;
     const userId = session?.userId || "";
+    timings.auth = Date.now() - started;
+    const dbStarted = Date.now();
+    const needsDevices = Boolean(inferDeviceAction(latestText)) || /设备|灯|空调|窗帘|插座|音箱|太暗|太亮/.test(latestText);
+    const needsWeather = /天气|气温|温度|下雨|降雨|伞|风速|冷不冷|热不热|下雪/.test(latestText);
     let storedProfile = null;
     let storedState = null;
     let storedDevices = [];
     if (userId) {
       [storedProfile, storedState, storedDevices] = await Promise.all([
         getUserProfile(userId),
-        getUserState(userId),
-        listDevices(userId),
+        body.livingContext || character.id !== "nanyu" ? null : getUserState(userId),
+        needsDevices ? listDevices(userId) : [],
       ]);
     }
+    timings.db = Date.now() - dbStarted;
     const profile = storedProfile;
     const clientLivingContext = body.livingContext && typeof body.livingContext === "object" ? body.livingContext : null;
     const livingContext = userId && clientLivingContext ? clientLivingContext : storedState?.state?.livingGame;
@@ -495,7 +508,9 @@ export default async function handler(req, res) {
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
     if ((!direct || direct === DEVICE_LIMIT) && !apiKey) return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
-    usage = await enforceChatUsage({ req, userId });
+    turn = await claimTurn(req, userId, character.id, body.turnId, latestText);
+    usage = turn?.usage || await enforceChatUsage({ req, userId });
+    output.heartbeat();
     if (direct && direct !== DEVICE_LIMIT) {
       return respond(await finalizePayload({ reply: direct, ...usage }));
     }
@@ -523,7 +538,10 @@ export default async function handler(req, res) {
 
       for (const toolCall of toolCalls) {
         const { name, args } = toolCall;
+        if (name === "control_device") deviceStarted = true;
+        const toolStart = Date.now();
         const result = await runToolCall(toolCall, userId, profile, responseDevices, signal);
+        timings.tool += Date.now() - toolStart;
         results.push(result);
         if (name === "get_weather") {
           if (result === WEATHER_FAILURE || /^(还没有|和风天气)/.test(String(result))) {
@@ -555,7 +573,7 @@ export default async function handler(req, res) {
             content: `请结合用户资料、称呼和偏好，用${name}的语气给出简短自然回复。不要编造工具结果之外的事实。`,
           },
         ],
-      }, { userId, signal, operation: "tool_result_completion" }).catch(() => null);
+      }, { userId, signal, timings, operation: "tool_result_completion" }).catch(() => null);
       // A completed device action must not look like a failed request if only the summary failed.
       return {
         reply: finalMessage?.content || results.join("\n"),
@@ -568,12 +586,15 @@ export default async function handler(req, res) {
       return respond(await finalizePayload({ ...responsePayload, ...usage }));
     }
 
+    const available = tools.filter(tool => tool.function.name === "get_weather" ? needsWeather : needsDevices);
     const { content, toolCalls } = await callDeepSeek(apiKey, {
       messages: baseMessages,
-      tools,
-      tool_choice: "auto",
-    }, { userId, signal, progress, operation: "initial_completion" });
+      ...(available.length && { tools: available, tool_choice: "auto" }),
+    }, { userId, signal, timings, progress, operation: "initial_completion" });
 
+    if (toolCalls.some(call => !available.some(tool => tool.function.name === call.name))) {
+      throw Object.assign(new Error("未请求的工具调用"), { statusCode: 502 });
+    }
     if (toolCalls.length) {
       const responsePayload = await buildToolResponse(toolCalls);
       return respond(await finalizePayload({ ...responsePayload, ...usage }));
@@ -584,6 +605,8 @@ export default async function handler(req, res) {
       ...usage,
     }));
   } catch (error) {
+    output?.stop();
+    if (turn && usage && !deviceStarted) await turn.retry(usage).catch(() => {});
     if (res.headersSent) return res.end();
     if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
     return res.status(error.statusCode || 500).json({

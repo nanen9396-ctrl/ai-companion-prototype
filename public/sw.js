@@ -1,4 +1,4 @@
-const CACHE_NAME = "ai-companion-shell-v2";
+const CACHE_NAME = "ai-companion-shell-v3";
 const BUNDLE = /^\/assets\/[\w.-]+-[\w-]{8,}\.(js|css)$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const pending = new Map();

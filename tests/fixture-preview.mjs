@@ -48,7 +48,7 @@ createServer(async (req, res) => {
 
   try {
     // Forward only static files from the local Vite preview.
-    const response = await fetch(upstream + req.url, { redirect: "manual" });
+    const response = await fetch(upstream + req.url, { redirect: "manual", headers: { "Accept-Encoding": "identity" } });
     res.writeHead(response.status, Object.fromEntries(response.headers));
     for await (const chunk of response.body || []) res.write(chunk);
     res.end();

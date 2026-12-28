@@ -17,6 +17,7 @@ const completion = (content) => Response.json({ choices: [{ message: { content }
 const message = (content) => ({ messages: [{ role: "user", content }] });
 
 function offline(t, model, { productGate, weather, exhausted = false } = {}) {
+  const turns = new Map();
   const scopes = [];
   const products = [];
   const attempts = [];
@@ -32,6 +33,17 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
     if (pathname.endsWith("/devices")) {
       if (options.method === "PATCH") deviceWrites.push(JSON.parse(options.body).status);
       return Response.json([{ id: "lamp", device_name: "客厅灯", status: "off" }]);
+    }
+    if (pathname.endsWith("/claim_chat_turn")) {
+      const { p_key } = JSON.parse(options.body);
+      const result = turns.get(p_key) || { fresh: true };
+      turns.set(p_key, { duplicate: true });
+      return Response.json(result);
+    }
+    if (pathname.endsWith("/chat_turns")) {
+      const key = new URL(url).searchParams.get("turn_key").slice(3);
+      turns.set(key, { usage: JSON.parse(options.body).retry_usage });
+      return Response.json({});
     }
     if (pathname.endsWith("/consume_api_usage")) {
       const { p_scope, p_limit } = JSON.parse(options.body);
@@ -219,4 +231,57 @@ test("a malformed tool batch cannot partially execute a valid device command", a
   const result = await chat(message("屋里太暗了"), true);
   assert.deepEqual(deviceWrites, []);
   assert.equal(result.status, 502);
+});
+
+test("a retry reuses the charged balance and a replay cannot repeat a device write", async t => {
+  const { scopes, deviceWrites } = offline(t, (_, attempt) =>
+    attempt === 1 ? new Response("invalid") : completion("收到。"));
+  const request = { ...message("你好"), turnId: crypto.randomUUID() };
+  assert.equal((await chat(request)).status, 502);
+  assert.equal((await chat(request)).status, 200);
+  assert.equal((await chat(request)).status, 409);
+  assert.deepEqual(scopes, ["chat_minute", "anonymous_chat_total"]);
+  const device = { ...message("打开客厅灯"), turnId: crypto.randomUUID() };
+  const results = await Promise.all([chat(device, true), chat(device, true)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.deepEqual(deviceWrites, ["on"]);
+});
+
+test("slow upstream emits a heartbeat before safe SSE text and reports phase durations", async t => {
+  offline(t, async () => {
+    await new Promise(resolve => setTimeout(resolve, 4150));
+    return completion("我在听。");
+  });
+  const started = Date.now();
+  const events = [];
+  await handler({ method: "POST", headers: { accept: "text/event-stream", "x-session-token": createSessionToken({ id: "test" }) },
+    body: message("今天过得不错") }, {
+    setHeader() {},
+    write(frame) { events.push({ frame, ms: Date.now() - started }); },
+    end(frame) { events.push({ frame, ms: Date.now() - started }); },
+  });
+  assert.match(events[0].frame, /^: keep-alive/);
+  assert.match(events[1].frame, /delta/);
+  const { timings } = JSON.parse(events.at(-1).frame.slice(6));
+  assert.ok(timings.first >= 4100 && timings.total >= timings.first);
+  console.log("Synthetic slow SSE (ms)", { ttfb: events[0].ms, ...timings });
+});
+
+test("synthetic streaming records phase timings for a signed-in device action", async t => {
+  offline(t, async () => {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return completion("客厅灯已打开。");
+  });
+  const started = Date.now();
+  let ttfb;
+  let result;
+  await handler({ method: "POST", headers: { accept: "text/event-stream", "x-session-token": createSessionToken({ id: "test" }) },
+    body: message("打开客厅灯") }, {
+    setHeader() {},
+    write() { ttfb ??= Date.now() - started; },
+    end(frame) { result = JSON.parse(frame.slice(6)); },
+  });
+  assert.equal(result.devices[0].status, "on");
+  assert.ok(result.timings.total >= result.timings.first);
+  console.log("Synthetic device SSE (ms)", { ttfb, ...result.timings });
 });

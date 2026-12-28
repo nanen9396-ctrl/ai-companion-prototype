@@ -23,3 +23,12 @@ test("rating a new turn does not clear a previous visible turn's rating", () => 
   }
   assert.equal(Object.keys(JSON.parse(value)).length, 81);
 });
+
+test("undo removes just the selected reply", () => {
+  const id = "00000000-0000-0000-0000-000000000011";
+  let value;
+  const store = { getItem: () => value, setItem(_key, next) { value = next; } };
+  rateReply(store, "A", id, "like");
+  assert.deepEqual(rateReply(store, "A", id, null), {});
+  assert.equal(value, "{}");
+});

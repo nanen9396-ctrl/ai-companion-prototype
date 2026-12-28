@@ -324,13 +324,21 @@ export const missionLocations = {
   "winter-garden": { room: "balcony", objectId: "rose-planter", label: "白蔷薇", x: 89, y: 68 },
 };
 
+export function placedItems(game) {
+  return Array.isArray(game?.placedIds) ? game.placedIds : [game?.giftId, game?.decorId].filter(Boolean);
+}
+
 export function toggleOwnedShopItem(game, item) {
   if (!game?.giftedIds?.includes(item?.id)) return game;
   const stateKey = { 外观: "outfitId", 礼物: "giftId", 布置: "decorId" }[item.category];
   if (!stateKey) return game;
-  const nextId = game[stateKey] === item.id
-    ? item.category === "外观" ? "home" : ""
-    : item.id;
+  if (item.category !== "外观") {
+    const placed = new Set(placedItems(game));
+    if (placed.has(item.id)) placed.delete(item.id);
+    else placed.add(item.id);
+    return { ...game, placedIds: [...placed], [stateKey]: placed.has(item.id) ? item.id : "" };
+  }
+  const nextId = game[stateKey] === item.id ? "home" : item.id;
   return { ...game, [stateKey]: nextId };
 }
 
@@ -342,6 +350,7 @@ export function reconcileOwnedShopItems(game, ownedIds) {
   return {
     ...game,
     giftedIds,
+    placedIds: placedItems(game).filter(owns),
     outfitId: game?.outfitId === "home" || owns(game?.outfitId) ? game.outfitId : "home",
     giftId: owns(game?.giftId) ? game.giftId : "",
     decorId: owns(game?.decorId) ? game.decorId : "",

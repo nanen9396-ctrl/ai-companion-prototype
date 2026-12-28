@@ -1,3 +1,4 @@
+import { local as localStorage } from "./browserStorage.js";
 import { useEffect, useState } from "react";
 
 const prefix = "yi.companion:v1:";
@@ -29,7 +30,7 @@ export function writeLocal(key, value) {
 
 export function localCompanionData(scope, remove = false) {
   const entries = {};
-  for (const key of Object.keys(localStorage)) {
+  for (const key of localStorage.keys()) {
     const start = scopedKey(scope, "");
     if (!key.startsWith(start) || key.endsWith(":shopOrder")) continue;
     if (remove) localStorage.removeItem(key);

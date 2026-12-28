@@ -131,6 +131,10 @@ for (const width of [390, 1440]) {
     const { page, requests } = f;
     try {
       await page.goto(origin);
+      await page.getByRole("button", { name: "更多对话选项" }).click();
+      await page.getByRole("button", { name: "想听你的声音" }).click();
+      await expectText(page, "语音点播暂未接入。");
+      assert.equal(requests.filter(req => req.path === "/api/chat").length, 0);
       f.setMode("sse");
       await send(page, "记住我喜欢绿茶");
       await page.getByRole("button", { name: "长期记住" }).click();
@@ -352,6 +356,23 @@ test("schedule conflicts retain the local copy and keep polling unrelated remind
     const data = JSON.parse(await readFile(await (await download).path(), "utf8"));
     assert.match(JSON.stringify(data.earlier), /第二条安排/);
     assert.match(JSON.stringify(data.tasks), /第三条安排/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a stalled session exposes only the shell until a verified retry", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.route("**/api/session", () => {}, { times: 1 });
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      "yi.companion:v1:account:account-a:nanyu:messages": [{ from: "him", text: "已验证记录", time: "12:00" }],
+    });
+    await page.getByRole("button", { name: "重试", exact: true }).waitFor({ timeout: 12000 });
+    assert.equal(await page.locator(".chat-window").count(), 0);
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expectText(page, "已验证记录");
   } finally {
     await context.close();
   }

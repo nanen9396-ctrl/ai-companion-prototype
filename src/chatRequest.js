@@ -75,6 +75,7 @@ export async function requestChat(payload, { headers = {}, timeoutMs = 30000, si
     const error = new Error(`对话服务暂时不可用（HTTP ${response.status}），请稍后再试。`);
     error.status = response.status;
     error.code = data?.code;
+    if (error.code === "TURN_ACCEPTED") error.message = "这条请求已受理，请先核对结果。";
     if (["ANONYMOUS_LIMIT_REACHED", "RATE_LIMITED"].includes(error.code) && typeof data.error === "string") {
       error.message = data.error;
     }
