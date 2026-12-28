@@ -340,6 +340,7 @@ test("schedule conflicts retain the local copy and keep polling unrelated remind
     ] } }));
     await page.evaluate(() => document.dispatchEvent(new window.Event("visibilitychange")));
     await page.getByRole("dialog", { name: "今日安排提醒" }).waitFor();
+    await page.route("**/api/reminders?*", route => route.fulfill({ json: { notifications: [] } }));
     await page.reload();
     await page.getByText("导出未同步记录").waitFor();
     await nav(page, "记录");
