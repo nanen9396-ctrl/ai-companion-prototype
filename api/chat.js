@@ -337,7 +337,14 @@ const shortDeviceQuestion = new RegExp(
   `^(?:那)?(?:现在|当前)?(?:(?:客厅|卧室|厨房|书房|阳台|房间|家里|餐厅|走廊|床头|卫生间)?的?(?:${deviceWords.source})|它|那个|这个)?(?:现在|当前)?呢[？?。]?$`,
 );
 
-function deviceRequest(text) {
+// Use the final clause for intent and read-only references. Writes always
+// require the complete user message to match an explicit command.
+function finalClause(text) {
+  return text.split(/[，,；;。！？!?]/).map(part => part.trim()).filter(Boolean).at(-1) || "";
+}
+
+function deviceRequest(message) {
+  const text = finalClause(message);
   if (outdoorWeather.test(text)) return false;
   return deviceWords.test(text) && (shortDeviceQuestion.test(text) || readDevice.test(text) ||
     /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关]|[开关]吗|设备列表/.test(text));
@@ -422,10 +429,12 @@ export default async function handler(req, res) {
       ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
       : "";
     const weatherContext = weatherWords.test(weatherSource) && !deviceRequest(weatherSource);
-    const needsWeather = (!deviceRequest(latestText) && weatherWords.test(latestText)) || weatherContext;
+    const deviceQuestion = finalClause(latestText);
+    const requestsDevice = deviceRequest(latestText);
+    const needsWeather = (!requestsDevice && weatherWords.test(latestText)) || weatherContext;
     const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下|打开它|关掉它|关闭它|打开|关闭|调到[0-9]+度))[？?。]?$/.test(latestText)
       && deviceRequest(previousText);
-    const needsDevices = !needsWeather && (deviceRequest(latestText) || deviceFollowup);
+    const needsDevices = !needsWeather && (requestsDevice || deviceFollowup);
     let storedProfile = null;
     let storedState = null;
     let storedDevices = [];
@@ -502,7 +511,7 @@ export default async function handler(req, res) {
     const toolStart = Date.now();
     if (needsDevices) {
       const explicit = explicitDeviceCommand(latestText, currentDevices);
-      const target = referencedDevice(deviceFollowup ? previousText : latestText, currentDevices);
+      const target = referencedDevice(deviceFollowup ? finalClause(previousText) : deviceQuestion, currentDevices);
       let payload = { reply: "请确认设备名称和要执行的操作，也可以在小屋的设备面板查看或调整。" };
       if (!userId) payload.reply = DEVICE_LIMIT;
       else if (explicit) {
@@ -511,7 +520,7 @@ export default async function handler(req, res) {
         const expected = applyDeviceControlToList(currentDevices, device.device_name, action);
         const result = await executeDeviceControl(userId, device.device_name, action, currentDevices);
         payload = { reply: result, ...(result === expected?.content && { devices: expected.devices }) };
-      } else if (target && (shortDeviceQuestion.test(latestText) || readDevice.test(latestText))) {
+      } else if (target && (shortDeviceQuestion.test(deviceQuestion) || readDevice.test(deviceQuestion))) {
         const status = { on: "开启", off: "关闭" }[target.status] || target.status;
         payload.reply = status ? `系统记录中，${target.device_name}的状态为${status}。` : "系统里还没有这台设备的状态。";
       }
