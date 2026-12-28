@@ -440,7 +440,9 @@ test("short status requests read recorded AC settings and lamp state", async t =
       { id: "lamp", device_name: "客厅灯", status: "off" },
     ],
   });
-  assert.match((await chat(message("空调温度呢？"), true)).body.reply, /空调.*24°C/);
+  for (const query of ["空调温度呢？", "空调温度是多少度？", "空调现在的设定温度是多少？"]) {
+    assert.match((await chat(message(query), true)).body.reply, /空调.*24°C/);
+  }
   for (const query of ["客厅灯现在呢？", "外面下雨了，客厅灯开着吗？", "空调关了，客厅灯呢？", "客厅灯开着吗？谢谢！", "客厅灯现在呢，多谢。"]) {
     assert.match((await chat(message(query), true)).body.reply, /客厅灯.*关闭/);
   }
@@ -456,5 +458,12 @@ test("a device state used as the premise of advice stays in ordinary chat", asyn
     assert.match((await chat(message(text), true)).body.reply, /调暗光线/);
   }
   assert.equal(attempts.length, questions.length);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("AC advice does not query outdoor weather or adjust the device", async t => {
+  const { deviceWrites } = offline(t, () => completion("看你觉得舒适的程度。"));
+  const result = await chat(message("空调温度应该设为多少度？"), true);
+  assert.match(result.body.reply, /舒适/);
   assert.deepEqual(deviceWrites, []);
 });

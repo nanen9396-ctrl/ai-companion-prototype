@@ -330,10 +330,13 @@ function applyDeviceControlToList(devices, deviceName, action) {
 }
 
 const outdoorWeather = /天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
-const weatherWords = new RegExp(outdoorWeather.source + "|温度");
+function weatherRequest(text) {
+  return outdoorWeather.test(text) || (/温度/.test(text) && !/空调|加热器/.test(text));
+}
+
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
 // A status predicate must be the question itself, not the premise of advice.
-const readDevice = /(?:状态(?:是什么|如何|怎么样)?|[开关]着(?:的|没有)?|[开关]了(?:没|没有)?|几度|空调(?:现在|当前)?的?温度(?:是多少|多少)?)(?:吗|呢|么|嘛)?$/;
+const readDevice = /(?:状态(?:是什么|如何|怎么样)?|[开关]着(?:的|没有)?|[开关]了(?:没|没有)?|几度|空调(?:现在|当前)?的?(?:设定|设置)?温度(?:是?多少度?)?)(?:吗|呢|么|嘛)?$/;
 const shortDeviceQuestion = new RegExp(
   `^(?:那)?(?:现在|当前)?(?:(?:客厅|卧室|厨房|书房|阳台|房间|家里|餐厅|走廊|床头|卫生间)?的?(?:${deviceWords.source})|它|那个|这个)?(?:现在|当前)?呢[？?。]?$`,
 );
@@ -431,10 +434,10 @@ export default async function handler(req, res) {
     const weatherSource = timeFollowup.test(latestText)
       ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
       : "";
-    const weatherContext = weatherWords.test(weatherSource) && !deviceRequest(weatherSource);
+    const weatherContext = weatherRequest(weatherSource) && !deviceRequest(weatherSource);
     const deviceQuestion = questionClause(latestText);
     const requestsDevice = deviceRequest(latestText);
-    const needsWeather = (!requestsDevice && weatherWords.test(latestText)) || weatherContext;
+    const needsWeather = (!requestsDevice && weatherRequest(latestText)) || weatherContext;
     const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下|打开它|关掉它|关闭它|打开|关闭|调到[0-9]+度))[？?。]?$/.test(latestText)
       && deviceRequest(previousText);
     const needsDevices = !needsWeather && (requestsDevice || deviceFollowup);
