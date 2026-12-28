@@ -1,4 +1,4 @@
-import { claimTurn } from "../server/chatTurn.js";
+import { claimTurn, turnExpiry } from "../server/chatTurn.js";
 import { chatOutput, readCompletion } from "../server/stream.js";
 import { companionFor } from "../shared/companions.js";
 import { normalizeMessages } from "../shared/conversation.js";
@@ -380,11 +380,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "请发送有效的聊天消息。", code: "INVALID_MESSAGES" });
     }
     output = chatOutput(req, res, cleanMessages, timings, started);
-    const { respond, progress } = output;
+    const { progress } = output;
+    const respond = async payload => {
+      const deviceOutcome = !deviceStarted ? "none" : payload.devices ? "updated" : "uncertain";
+      await turn?.complete(usage, deviceOutcome).catch(() => console.error("Could not persist turn receipt"));
+      return output.respond(payload);
+    };
     const character = companionFor(body.characterId);
     const memory = typeof body.memory === "string" && memoryRequest("记住" + body.memory);
     const memoryPrompt = memory?.topic ? "用户在当前请求提供的日常偏好线索：" + memory.text : "";
     const latestText = cleanMessages.at(-1).content;
+    const expiresAt = turnExpiry(body.turnId);
     const requestToken = sessionTokenFromRequest(req);
     const session = requestToken ? await requireActiveUser(req) : null;
     const userId = session?.userId || "";
@@ -449,7 +455,10 @@ export default async function handler(req, res) {
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
     }
-    turn = await claimTurn(req, userId, character.id, body.turnId, latestText);
+    turn = await claimTurn(req, userId, character.id, body.turnId, expiresAt);
+    if (turn?.completed) {
+      return res.status(409).json({ code: "TURN_RECOVERED", ...turn.completed });
+    }
     usage = turn?.usage || await enforceChatUsage({ req, userId });
     output.heartbeat();
     if (direct && direct !== DEVICE_LIMIT) {
@@ -513,7 +522,7 @@ export default async function handler(req, res) {
     }));
   } catch (error) {
     output?.stop();
-    if (turn && ["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED"].includes(error.code) && !usage) {
+    if (turn && ["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED"].includes(error.code) && !usage && !turn.usage) {
       await turn.release().catch(() => console.error("Could not release rejected turn"));
     }
     if (turn && usage && !deviceStarted) await turn.retry(usage).catch(() => {});

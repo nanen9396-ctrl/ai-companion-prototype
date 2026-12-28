@@ -103,3 +103,9 @@ For Vercel production, create a Supabase project, run all migrations in order, t
 - Activated users synchronize chat, memories, schedules, preferences, and living-game state through `/api/state`.
 - The personal center includes export, clear, account deletion, and content-report controls.
 - The first-run screen discloses AI identity and data use. A rational-use reminder appears after two hours of continuous use.
+
+### 聊天轮次恢复
+
+应用随聊天请求提供带签发时间的轮次 ID，服务端接受 15 分钟内的原轮次重试，允许客户端时钟最多快 2 分钟。同一身份和角色的同一 ID 只对应一轮。未扣额的明确限流可以重试。已扣额但尚未开始执行设备操作的失败轮次可再尝试一次并复用原额度。已开始设备操作但无法确认结果时，请在设备面板核对。旧 JSON 客户端可以省略轮次 ID，此时没有重试回执。
+
+迁移 024 只保存不透明轮次键、过期时间、额度和简短完成回执，不保存提示词、回复、账号明文或设备明细。收到完成回执时客户端显示结果状态，不补写聊天历史。过期 ID 即使已清理也会拒绝。每次登记会清理过期行；部署时还应在 Supabase 调度器以拥有该函数执行权限的数据库角色每小时执行 `select public.purge_expired_chat_turns();`，以覆盖闲置时段。应用回退到安全热修版本时保留 024 表及清理任务，提醒迁移 023 独立应用和验证。未配置 Supabase 的本地开发回执仅保留在单一进程。

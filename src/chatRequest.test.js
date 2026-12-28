@@ -73,3 +73,12 @@ test("an SSE failure after keep-alive preserves the server error", async t => {
   ));
   await assert.rejects(requestChat(payload), { status: 502, code: "CHAT_ERROR" });
 });
+
+test("a recovered receipt reports the outcome without returning a chat reply", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    code: "TURN_RECOVERED", anonymousRemaining: 9, deviceOutcome: "none",
+  }, { status: 409 }));
+  await assert.rejects(requestChat(payload), {
+    code: "TURN_RECOVERED", anonymousRemaining: 9, deviceOutcome: "none",
+  });
+});

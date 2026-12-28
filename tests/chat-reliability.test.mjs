@@ -16,6 +16,8 @@ const { createSessionToken } = await import("../server/auth.js");
 const completion = (content) => Response.json({ choices: [{ message: { content } }] });
 const message = (content) => ({ messages: [{ role: "user", content }] });
 
+const turnIdAt = (time = Date.now()) => `${time}.${crypto.randomUUID()}`;
+
 function offline(t, model, { productGate, weather, exhausted = false } = {}) {
   const turns = new Map();
   const scopes = [];
@@ -41,13 +43,16 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
     if (pathname.endsWith("/claim_chat_turn")) {
       const { p_key } = JSON.parse(options.body);
       const result = turns.get(p_key) || { fresh: true };
-      turns.set(p_key, { duplicate: true });
+      if (!result.completed) turns.set(p_key, { duplicate: true });
       return Response.json(result);
     }
     if (pathname.endsWith("/chat_turns")) {
       const key = new URL(url).searchParams.get("turn_key").slice(3);
       if (options.method === "DELETE") turns.delete(key);
-      else turns.set(key, { usage: JSON.parse(options.body).retry_usage });
+      else {
+        const { retry_usage: usage, completed } = JSON.parse(options.body);
+        turns.set(key, completed ? { completed } : { usage });
+      }
       return Response.json({});
     }
     if (pathname.endsWith("/consume_api_usage")) {
@@ -251,7 +256,7 @@ test("weather lookup and observation share a timeout and skip summarization on a
 
 test("an exhausted trial still blocks the initial request", async (t) => {
   const { attempts, turns } = offline(t, () => completion("unexpected"), { exhausted: true });
-  const request = { ...message("你好"), turnId: crypto.randomUUID() };
+  const request = { ...message("你好"), turnId: turnIdAt() };
   const result = await chat(request);
   assert.equal(turns.size, 0);
   assert.equal((await chat(request)).status, 403);
@@ -273,15 +278,44 @@ test("a malformed tool batch cannot partially execute a valid device command", a
 test("a retry reuses the charged balance and a replay cannot repeat a device write", async t => {
   const { scopes, deviceWrites } = offline(t, (_, attempt) =>
     attempt === 1 ? new Response("invalid") : completion("收到。"));
-  const request = { ...message("你好"), turnId: crypto.randomUUID() };
+  const request = { ...message("你好"), turnId: turnIdAt() };
   assert.equal((await chat(request)).status, 502);
   assert.equal((await chat(request)).status, 200);
-  assert.equal((await chat(request)).status, 409);
+  const recovered = await chat({ ...request, messages: message("改过的内容").messages });
+  assert.equal(recovered.status, 409);
+  assert.equal(recovered.body.code, "TURN_RECOVERED");
+  assert.equal(recovered.body.anonymousRemaining, 9);
+  assert.equal(recovered.body.reply, undefined);
   assert.deepEqual(scopes, ["chat_minute", "anonymous_chat_total"]);
-  const device = { ...message("打开客厅灯"), turnId: crypto.randomUUID() };
+  const device = { ...message("打开客厅灯"), turnId: turnIdAt() };
   const results = await Promise.all([chat(device, true), chat(device, true)]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   assert.deepEqual(deviceWrites, ["on"]);
+  const receipt = await chat(device, true);
+  assert.equal(receipt.body.code, "TURN_RECOVERED");
+  assert.equal(receipt.body.deviceOutcome, "updated");
+  assert.equal(receipt.body.devices, undefined);
+});
+
+test("expired turns cannot run or charge after their reservation is cleaned up", async t => {
+  const { attempts, scopes, deviceWrites } = offline(t, () => completion("unexpected"));
+  const expired = turnIdAt(Date.now() - 16 * 60_000);
+  for (const [text, signedIn] of [["打开客厅灯", true], ["你好", false]]) {
+    const result = await chat({ ...message(text), turnId: expired }, signedIn);
+    assert.equal(result.status, 409);
+    assert.equal(result.body.code, "TURN_EXPIRED");
+  }
+  assert.deepEqual([scopes, deviceWrites, attempts], [[], [], []]);
+});
+
+test("a paid turn only reuses its balance for one retry", async t => {
+  const { attempts, scopes } = offline(t, () => new Response("invalid"));
+  const request = { ...message("你好"), turnId: turnIdAt() };
+  assert.equal((await chat(request)).status, 502);
+  assert.equal((await chat(request)).status, 502);
+  assert.equal((await chat(request)).body.code, "TURN_ACCEPTED");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(scopes, ["chat_minute", "anonymous_chat_total"]);
 });
 
 test("slow upstream emits a heartbeat before safe SSE text and reports phase durations", async t => {

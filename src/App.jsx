@@ -1915,7 +1915,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
     setProposal(null);
     setNotice("");
     setRetry(null);
-    const turnId = replacingTurn || crypto.randomUUID();
+    const turnId = replacingTurn || `${Date.now()}.${crypto.randomUUID()}`;
     const outgoing = { turnId, from: "me", text, time: nowLabel(), unconfirmed: true };
     setModelTone(inferModelTone(text, mood));
 
@@ -1962,7 +1962,12 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
     } catch (error) {
       setNotice(chatErrorMessage(error));
       if (error.code === "ANONYMOUS_LIMIT_REACHED") setFreeMessagesSent(10);
-      else if (error.code !== "TURN_ACCEPTED") setRetry({ text, turnId });
+      else if (error.code === "TURN_RECOVERED") {
+        if (!isActivated && Number.isFinite(error.anonymousRemaining)) {
+          setFreeMessagesSent(Math.max(0, 10 - error.anonymousRemaining));
+        }
+        if (isActivated && error.deviceOutcome !== "none") void fetchDevices().catch(() => {});
+      } else if (error.code !== "TURN_EXPIRED") setRetry({ text, turnId });
     } finally {
       pending.current = null;
       setSendingText("");
