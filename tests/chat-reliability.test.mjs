@@ -497,3 +497,26 @@ test("reports of completed actions are not requests for device status", async t 
   }
   assert.deepEqual(deviceWrites, []);
 });
+
+test("an indoor remark leaves two city temperature lookups separate", async t => {
+  const cities = ["上海", "北京"];
+  const lookups = [];
+  const calls = cities.map(location => ({
+    function: { name: "get_weather", arguments: JSON.stringify({ location }) },
+  }));
+  const model = () => Response.json({ choices: [{ message: { tool_calls: calls } }] });
+  offline(t, model, {
+    weather(_, url) {
+      const location = url.searchParams.get("location");
+      if (url.pathname.includes("/geo/")) {
+        lookups.push(location);
+        const id = String(cities.indexOf(location) + 1);
+        return Response.json({ code: "200", location: [{ id, name: location }] });
+      }
+      return Response.json({ code: "200", now: { text: "晴", temp: location === "1" ? "28" : "18" } });
+    },
+  });
+  const result = await chat(message("屋里气温太高，上海和北京温度分别多少？"));
+  assert.deepEqual(lookups, cities);
+  assert.match(result.body.reply, /上海.*28°C.*\n北京.*18°C/);
+});

@@ -521,7 +521,7 @@ export default async function handler(req, res) {
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
     const locationText = weatherText.replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
-    const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温)|(?:天气|气温).*(?:分别|对比)/.test(locationText);
+    const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温|温度)|(?:天气|气温|温度).*(?:分别|对比)/.test(locationText);
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
     }
