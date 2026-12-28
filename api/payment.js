@@ -88,6 +88,25 @@ function requirePaymentAdmin(req) {
   }
 }
 
+async function reconcileOrder(order, product) {
+  const query = await alipayService().queryOrder(order.id);
+  if (query.success && query.tradeStatus === "TRADE_CLOSED" && product.kind === "shop") {
+    await closePaymentOrder(order.id);
+    return getPaymentOrder(order.id);
+  }
+  if (query.success && ['TRADE_SUCCESS', 'TRADE_FINISHED'].includes(query.tradeStatus)) {
+    if (Math.round(Number(query.amount) * 100) !== order.amount_cents) {
+      throw Object.assign(new Error("支付宝返回金额与订单不一致"), { statusCode: 409 });
+    }
+    order = await fulfillPaymentOrder({
+      orderId: order.id,
+      providerTradeNo: query.tradeNo,
+      amountCents: order.amount_cents,
+    });
+  }
+  return order;
+}
+
 async function createCheckout(req, res, body) {
   const usage = await consumeUsage({
     subjectHash: fingerprintRequest(req),
@@ -113,6 +132,13 @@ async function createCheckout(req, res, body) {
   let identity = createPaymentIdentity();
   const options = { productId: product.id, userId: user?.userId || null };
   let existing = user && await pendingShopOrder(user.userId, product.id);
+  if (existing) {
+    existing = await reconcileOrder(existing, product);
+    if (existing.status === "closed") existing = null;
+    else if (existing.status !== "pending") {
+      return res.status(409).json({ error: "订单已支付，请刷新已拥有物品。" });
+    }
+  }
   if (!existing) {
     try {
       await createPaymentOrder(identity, options);
@@ -183,21 +209,9 @@ async function queryCheckout(req, res, url) {
     try {
       const product = getPaymentProduct(order.product_id);
       if (!product) return res.status(409).json({ error: "订单商品不存在" });
-      const query = await alipayService().queryOrder(order.id);
-      if (query.success && query.tradeStatus === "TRADE_CLOSED" && product.kind === "shop") {
-        order = await closePaymentOrder(order.id);
-      }
-      if (query.success && ['TRADE_SUCCESS', 'TRADE_FINISHED'].includes(query.tradeStatus)) {
-        if (Math.round(Number(query.amount) * 100) !== order.amount_cents) {
-          return res.status(409).json({ error: "支付宝返回金额与订单不一致" });
-        }
-        order = await fulfillPaymentOrder({
-          orderId: order.id,
-          providerTradeNo: query.tradeNo,
-          amountCents: order.amount_cents,
-        });
-      }
-    } catch {
+      order = await reconcileOrder(order, product);
+    } catch (error) {
+      if (error.statusCode === 409) return res.status(409).json({ error: error.message });
       return res.status(200).json({ ...publicOrder(order), verificationPending: true });
     }
   }

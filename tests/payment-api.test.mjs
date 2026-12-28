@@ -1,3 +1,4 @@
+import { AlipaySdk } from "alipay-sdk";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -356,7 +357,9 @@ test.after(async () => {
 });
 
 
-test("shop retries resume one pending order and only the buyer can recover it", async () => {
+test("shop retries resume one pending order and only the buyer can recover it", async (t) => {
+  let trade_status = "WAIT_BUYER_PAY";
+  t.mock.method(AlipaySdk.prototype, "exec", async () => ({ code: "10000", trade_status }));
   async function buyer() {
     const identity = createPaymentIdentity();
     await createPaymentOrder(identity);
@@ -379,6 +382,9 @@ test("shop retries resume one pending order and only the buyer can recover it", 
   const url = "/api/payment?order_id=" + created.body.orderId;
   assert.equal((await invoke(paymentHandler, { url, headers: other })).statusCode, 404);
   assert.equal((await invoke(paymentHandler, { url, headers: first })).body.status, "pending");
-  await closePaymentOrder(created.body.orderId);
-  assert.notEqual((await purchase()).body.orderId, created.body.orderId);
+  trade_status = "TRADE_CLOSED";
+  const replacement = await purchase();
+  assert.equal(replacement.statusCode, 201);
+  assert.notEqual(replacement.body.orderId, created.body.orderId);
+  assert.equal((await getPaymentOrder(created.body.orderId)).status, "closed");
 });
