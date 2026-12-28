@@ -209,6 +209,8 @@ test("an omitted device name resolves to a read-only lookup", async t => {
 });
 
 test("tomorrow follows the last weather city and uses the provider forecast", async t => {
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => { process.env.DEEPSEEK_API_KEY = "test-only"; });
   const { attempts } = offline(t, () => completion("unexpected"), {
     weather(_, url) {
       if (url.pathname.includes("/geo/")) {
@@ -216,13 +218,17 @@ test("tomorrow follows the last weather city and uses the provider forecast", as
         return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
       }
       assert.equal(url.pathname, "/v7/weather/3d");
-      return Response.json({ code: "200", daily: [{}, {
+      return Response.json({ code: "200", daily: [{
+        fxDate: "2027-01-03", textDay: "晴", textNight: "阴", tempMin: "1", tempMax: "5",
+      }, {
         fxDate: "2027-01-04", textDay: "小雨", textNight: "多云", tempMin: "3", tempMax: "6",
       }, {
         fxDate: "2027-01-05", textDay: "晴", textNight: "阴", tempMin: "2", tempMax: "8",
       }] });
     },
   });
+  const comparison = await chat(message("上海今天和明天的温度分别是多少？"));
+  assert.match(comparison.body.reply, /上海.*01-03.*1–5°C.*\n上海.*01-04.*3–6°C/);
   const forecast = await chat(message("上海温度太高想开空调，明天天气怎么样？"));
   assert.match(forecast.body.reply, /上海.*01-04.*小雨/);
   const both = await chat(message("上海明天和后天的天气"));

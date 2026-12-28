@@ -521,7 +521,10 @@ export default async function handler(req, res) {
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
     const locationText = weatherText.replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
-    const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温|温度)|(?:天气|气温|温度).*(?:分别|对比)/.test(locationText);
+    // Once date lists are removed, a remaining conjunction can still join cities.
+    const joinedLocations = /(?:和|与|、).*(?:天气|气温|温度)/.test(locationText);
+    const compareLocations = days.length < 2 && /(?:天气|气温|温度).*(?:分别|对比)/.test(locationText);
+    const multipleLocations = !weatherContext && (joinedLocations || compareLocations);
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
     }
