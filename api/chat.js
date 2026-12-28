@@ -350,7 +350,7 @@ function deviceRequest(message) {
   const text = questionClause(message);
   if (outdoorWeather.test(text) || /影响|适合|建议|应不应该|应该|好不好|要不要|会不会|有什么好处/.test(text)) return false;
   return deviceWords.test(text) && (shortDeviceQuestion.test(text) || readDevice.test(text) ||
-    /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关]|[开关]吗|设备列表/.test(text));
+    /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关](?!着|了)|[开关]吗|设备列表/.test(text));
 }
 
 function deviceFor(label, devices) {
