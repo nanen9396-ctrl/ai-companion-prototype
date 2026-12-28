@@ -390,7 +390,7 @@ test("chained forecast questions keep the city, stop at a topic change and rejec
       }] });
     },
   });
-  const messages = ["上海的天气", "明天呢", "后天呢"].flatMap(text => [
+  const messages = ["上海的天气", "明天天气怎么样？", "后天呢"].flatMap(text => [
     { role: "assistant", content: "上一轮" }, { role: "user", content: text },
   ]).slice(1);
   assert.match((await chat({ messages })).body.reply, /上海.*小雪/);

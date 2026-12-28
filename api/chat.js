@@ -404,7 +404,7 @@ export default async function handler(req, res) {
     const dbStarted = Date.now();
     const previousText = cleanMessages.slice(0, -1).findLast(message => message.role === "user")?.content || "";
     const day = /后天/.test(latestText) ? 2 : /明天/.test(latestText) ? 1 : 0;
-    const timeFollowup = /^(?:那)?(?:今天|现在|明天|后天)(?:呢|怎么样|如何)?[？?。]?$/;
+    const timeFollowup = /^(?:那)?(?:今天|现在|明天|后天)(?:的?(?:天气|气温|温度))?(?:呢|怎么样|如何)?[？?。]?$/;
     // Walk only consecutive time questions. Never inherit a city across a topic change.
     const weatherSource = timeFollowup.test(latestText)
       ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
