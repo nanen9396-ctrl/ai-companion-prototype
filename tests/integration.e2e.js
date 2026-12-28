@@ -595,6 +595,14 @@ for (const width of [390, 1440]) {
       const pasta = page.locator("[data-task-slot=stove-pot] img[alt='意面']");
       await ingredient.click();
       await pasta.waitFor();
+      await page.getByRole("button", { name: /灶台上的锅/ }).click();
+      assert.equal(await ingredient.getAttribute("aria-pressed"), "true");
+      await pasta.waitFor();
+      await closeTask();
+      await page.getByRole("button", { name: /灶台上的锅/ }).click();
+      assert.equal(await ingredient.getAttribute("aria-pressed"), "false");
+      assert.equal(await pasta.count(), 0);
+      await ingredient.click();
       await ingredient.click();
       assert.equal(await pasta.count(), 0);
       await ingredient.click();

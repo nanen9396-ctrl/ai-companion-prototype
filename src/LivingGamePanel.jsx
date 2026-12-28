@@ -165,7 +165,7 @@ export function LivingGamePanel({
 
   function openMission(item) {
     setEditingChoices(false);
-    setCookingChoices([]);
+    if (!missionOpen || item.id !== mission.id) setCookingChoices([]);
     setPlantOpen(false);
     const location = item.location || missionLocations[item.id];
     const saved = roomTasks[location?.objectId];
@@ -552,7 +552,7 @@ export function LivingGamePanel({
               </div>
             ) : (
               <>
-                {hasMiniGame ? (
+                {hasMiniGame ? missionOpen && (
                   <LivingMiniGame key={mission.id} missionId={mission.id} onSceneOptions={setCookingChoices}
                     onComplete={outcome => {
                       if (cooking) saveRoomTask(cookingChoices);
