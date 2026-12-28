@@ -382,8 +382,8 @@ test("a blocked deletion marker resets the account without a reload loop", async
   const { page, context } = await fixture(390);
   try {
     await page.addInitScript(() => {
-      const save = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
+      const save = window.Storage.prototype.setItem;
+      window.Storage.prototype.setItem = function (key, value) {
         if (key.endsWith(":stateGeneration")) throw new Error("storage full");
         save.call(this, key, value);
       };
@@ -406,8 +406,8 @@ test("checkout stops before redirect when order storage fails", async () => {
     } }));
     await page.goto(origin);
     await page.evaluate(() => {
-      const save = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
+      const save = window.Storage.prototype.setItem;
+      window.Storage.prototype.setItem = function (key, value) {
         if (key === "ai-companion.paymentOrder") throw new Error("storage full");
         save.call(this, key, value);
       };
