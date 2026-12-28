@@ -19,7 +19,7 @@ function GameHeading({ config, icon: Icon }) {
   );
 }
 
-function CookingGame({ config, onComplete }) {
+function CookingGame({ config, onComplete, onSceneOptions }) {
   const [ingredientIds, setIngredientIds] = useState([]);
   const [techniqueId, setTechniqueId] = useState("");
   const [result, setResult] = useState(null);
@@ -27,15 +27,15 @@ function CookingGame({ config, onComplete }) {
 
   function toggleIngredient(id) {
     setResult(null);
-    setIngredientIds((current) => {
-      if (current.includes(id)) return current.filter((item) => item !== id);
-      if (current.length >= 5) {
-        setFeedback("料理台最多放五种食材，先拿走一样再试。");
-        return current;
-      }
-      setFeedback("搭配会改变成品的主调与口感。");
-      return [...current, id];
-    });
+    const selected = ingredientIds.includes(id);
+    if (!selected && ingredientIds.length >= 5) {
+      setFeedback("料理台最多放五种食材，先拿走一样再试。");
+      return;
+    }
+    const next = selected ? ingredientIds.filter(item => item !== id) : [...ingredientIds, id];
+    setIngredientIds(next);
+    onSceneOptions(config.ingredients.filter(item => next.includes(item.id)).map(item => item.name));
+    setFeedback("搭配会改变成品的主调与口感。");
   }
 
   function chooseTechnique(id) {
@@ -324,10 +324,10 @@ function HarmonyGame({ config, onComplete }) {
   );
 }
 
-export function LivingMiniGame({ missionId, onComplete }) {
+export function LivingMiniGame({ missionId, onComplete, onSceneOptions = () => {} }) {
   const config = miniGameConfigs[missionId];
   if (!config) return null;
-  if (config.type === "cooking") return <CookingGame config={config} onComplete={onComplete} />;
+  if (config.type === "cooking") return <CookingGame config={config} onComplete={onComplete} onSceneOptions={onSceneOptions} />;
   if (config.type === "memory") return <MemoryGame config={config} onComplete={onComplete} />;
   if (config.type === "harmony") return <HarmonyGame config={config} onComplete={onComplete} />;
   return null;

@@ -14,6 +14,10 @@ export function thumbnail(id) {
   return "/muse/props/thumbnails/thumb-" + name + ".webp";
 }
 
+export function isBedroomLampPlaced(bed) {
+  return bed.lampPlaced ?? Boolean(bed.lamp || bed.tint);
+}
+
 export function roomScene(room, role, items, bed, watering) {
   const layers = [];
   function add(file, className = "", alt = "") {
@@ -49,7 +53,7 @@ export function roomScene(room, role, items, bed, watering) {
     add("backgrounds/room-kitchen-foreground");
     add("room-layers/kitchen-pendant-occlusion");
   }
-  if (room === "bedroom") {
+  if (room === "bedroom" && isBedroomLampPlaced(bed)) {
     add("props/placed/placed-bedroom-lamp-" + (bed.lamp ? "on" : "off"), "", "床前灯");
     if (bed.lamp) add("props/overlays/overlay-bedroom-lamp-glow", "bed-front-lamp-preview");
   }
@@ -75,12 +79,21 @@ export function homePortrait(role, look, tone, phase, responding) {
 export const taskArt = {
   "意面": "task-kitchen-spaghetti",
   "奶油": "task-kitchen-cream",
+  "淡奶油": "task-kitchen-cream",
   "香草": "task-kitchen-vanilla",
   "热酱": "task-kitchen-hot-sauce",
   "成品意面": "task-kitchen-pasta-dish",
   "蒸汽层": "task-kitchen-steam",
   "海盐": "task-kitchen-sea-salt",
   "迷迭香": "task-kitchen-rosemary",
+  "罗勒": "task-balcony-potted-basil",
+  "嫩菠菜": "task-kitchen-spinach",
+  "柠檬皮屑": "task-kitchen-lemon",
+  "帕玛森": "task-kitchen-cheese",
+  "小土豆": "task-kitchen-potato",
+  "甜洋葱": "task-kitchen-onion",
+  "香草卡仕达": "task-kitchen-custard",
+  "焙火乌龙": "task-kitchen-oolong-tea",
   "冰块": "task-kitchen-ice-cubes",
   "咖啡豆": "task-kitchen-coffee-beans",
   "炖汤锅": "task-kitchen-stew-pot",
@@ -165,5 +178,16 @@ export const taskArt = {
   "荧光塑料花": "task-living-plastic-flower",
   "黑色丝带": "task-living-black-ribbon",
   "伯爵茶": "task-kitchen-earl-grey-tin",
-  "荧光星星": "task-wardrobe-star-accessory"
+  "荧光星星": "task-wardrobe-star-accessory",
+  "压上最后的印章": "task-wardrobe-stamp-seal",
+  "买一串烤栗子": "task-balcony-roasted-chestnuts",
+  "看看旧书摊": "task-balcony-old-book",
+  "在纪念册写下日期": "task-balcony-memorial-album",
+  "听一张旧唱片": "task-living-vinyl-record",
+  "读完一封信": "task-balcony-envelope",
+  "看窗外的云": "task-balcony-cloud-layer",
+  "擦净灯罩": "task-realm-tide-lampshade",
+  "放入月光石": "task-realm-moonstone",
+  "轻轻转动底座": "task-realm-lamp-base",
+  "雾气玻璃": "task-realm-glass-mist",
 };

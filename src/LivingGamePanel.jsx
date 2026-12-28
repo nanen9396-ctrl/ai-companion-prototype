@@ -23,7 +23,7 @@ import { ClickSpark } from "./ClickSpark.jsx";
 import { LivingMiniGame } from "./LivingMiniGame.jsx";
 import { productConfig } from "./productConfig.js";
 import { useRoleValue } from "./companionStorage.js";
-import { roomScene, thumbnail, taskArt } from "./sceneManifest.js";
+import { isBedroomLampPlaced, roomScene, thumbnail, taskArt } from "./sceneManifest.js";
 import {
   backgroundMusicVolume,
   balconyAudioTrack,
@@ -125,21 +125,52 @@ export function LivingGamePanel({
   active = true,
 }) {
   const [bedroomLayers, setBedroomLayers] = useRoleValue(accountScope, characterId, "bedroomLayers", () => ({
-    blanket: false, lamp: false,
+    blanket: false, lampPlaced: false, lamp: false,
   }));
-  const [watering, setWatering] = useRoleValue(accountScope, characterId, "watering", () => false);
+  const [roomTasks, setRoomTasks] = useRoleValue(accountScope, characterId, "roomTasks", () => ({}));
+  const [showWatering, setWatering] = useRoleValue(accountScope, characterId, "watering", () => false);
+  const watering = showWatering && Boolean(livingGame.plant?.lastWaterAt);
+  const [editingChoices, setEditingChoices] = useState(false);
+  const [cookingChoices, setCookingChoices] = useState([]);
 
-  function selectOption(index, option) {
-    if (activeRoom.id === "bedroom") {
-      const slot = { 柔软毛毯: "blanket", 小夜灯: "lamp" }[option];
-      if (mission.id === "blanket-fort" && slot) {
-        setBedroomLayers(current => ({ ...current, [slot]: !selection.includes(index) }));
-      }
-      if (mission.id === "lamp-shade") {
-        setBedroomLayers(current => ({ ...current, lamp: true, tint: option }));
-      }
+  function fortLayers(options, current) {
+    const lampPlaced = options.includes("小夜灯");
+    return {
+      ...current,
+      blanket: options.includes("柔软毛毯"),
+      lampPlaced,
+      lamp: lampPlaced && (!isBedroomLampPlaced(current) || current.lamp),
+    };
+  }
+
+  function selectOption(index) {
+    const outcome = onSelectOption(index);
+    if (!outcome) return;
+    setEditingChoices(!outcome.completed);
+    if (!outcome.completed) return;
+    const options = outcome.selection.map(i => mission.options[i]);
+    saveRoomTask(options);
+    if (currentLocation?.room !== activeRoom.id) return;
+    if (mission.id === "blanket-fort") setBedroomLayers(current => fortLayers(options, current));
+    if (mission.id === "lamp-shade") {
+      setBedroomLayers(current => ({ ...current, lampPlaced: true, lamp: true, tint: options[0] }));
     }
-    onSelectOption(index);
+  }
+
+  function saveRoomTask(options) {
+    if (!currentLocation?.objectId || currentLocation.room !== activeRoom.id) return;
+    const task = { id: mission.id, options, location: currentLocation };
+    setRoomTasks(current => ({ ...current, [currentLocation.objectId]: task }));
+  }
+
+  function openMission(item) {
+    setEditingChoices(false);
+    setCookingChoices([]);
+    setPlantOpen(false);
+    const location = item.location || missionLocations[item.id];
+    const saved = roomTasks[location?.objectId];
+    const options = saved?.id === item.id ? saved.options : [];
+    onOpenMission(item.id, options.map(option => item.options.indexOf(option)).filter(index => index >= 0));
   }
 
   const [closetOpen, setClosetOpen] = useState(false);
@@ -153,14 +184,25 @@ export function LivingGamePanel({
   const RoomIcon = roomIcons[activeRoom.id];
   const CategoryIcon = categoryIcons[mission.category] || Sparkles;
   const completed = livingGame.completedIds.includes(mission.id);
-  const blanketVisible = bedroomLayers.blanket;
-  const lampVisible = bedroomLayers.lamp;
+  const furnishingTask = mission.id === "blanket-fort" || mission.id === "lamp-shade";
+  const currentLocation = mission.location || missionLocations[mission.id];
+  const cooking = miniGameConfigs[mission.id]?.type === "cooking";
+  const previewChoices = missionOpen && currentLocation?.room === activeRoom.id &&
+    (editingChoices || (cooking && !completed));
+  const currentOptions = cooking ? cookingChoices : selection.map(index => mission.options[index]);
+  const bed = previewChoices && mission.id === "blanket-fort"
+    ? fortLayers(currentOptions, bedroomLayers) : bedroomLayers;
+  const visibleTasks = previewChoices && currentLocation.objectId
+    ? { ...roomTasks, [currentLocation.objectId]: { id: mission.id, options: currentOptions, location: currentLocation } }
+    : roomTasks;
+  const taskSlots = Object.values(visibleTasks).filter(task =>
+    task.location.room === activeRoom.id && task.options.length && task.id !== "lamp-shade");
   const selectedItem = giftPreview || livingShopItems[0];
   const previewOutfitId = giftPreview?.category === "外观" ? giftPreview.id : livingGame.outfitId;
   const timePhase = activeRoom.id === "bedroom" ? "night" : "day";
   const visibleProps = livingShopItems.filter(item => item.sceneRoom === activeRoom.id &&
     (placedItems(livingGame).includes(item.id) || giftPreview?.id === item.id));
-  const layers = roomScene(activeRoom.id, characterId, visibleProps, bedroomLayers, watering);
+  const layers = roomScene(activeRoom.id, characterId, visibleProps, bed, watering);
   const ownedOutfits = [
     defaultOutfit,
     ...livingShopItems.filter((item) => item.category === "外观" && livingGame.giftedIds.includes(item.id)),
@@ -254,12 +296,25 @@ export function LivingGamePanel({
           data-time-phase={timePhase}
           aria-labelledby="living-house-title"
         >
-          {active && <div className="room-canvas" data-tint={bedroomLayers.tint}>
+          {active && <div className="room-canvas" data-tint={bed.tint}>
             {layers.map(layer => (
               <img key={layer.src} className={layer.className} src={layer.src}
                 alt={layer.className === "house-character"
                   ? (characterId === "chiyan" ? "迟砚" : productConfig.companionName) + "在" + activeRoom.label + "中"
                   : layer.alt} />
+            ))}
+            {taskSlots.map(({ id, options, location }) => (
+              <div key={location.objectId} className="room-task-slot" data-task-slot={location.objectId} style={{
+                "--task-x": `${location.x}%`, "--task-y": `${location.y}%`,
+              }}>
+                {options.map(option => {
+                  if (id === "blanket-fort" && ["柔软毛毯", "小夜灯"].includes(option)) return null;
+                  if (id === "balcony-herbs" && option === "迷迭香") return null;
+                  return Object.hasOwn(taskArt, option)
+                    ? <img key={option} src={`/muse/task-props/${taskArt[option]}.webp`} alt={option} />
+                    : <span key={option}>{option} · 待素材</span>;
+                })}
+              </div>
             ))}
           </div>}
           <div className="house-vignette" />
@@ -271,9 +326,10 @@ export function LivingGamePanel({
             </div>
           )}
           {activeRoom.id === "balcony" && <div className="bedroom-layer-controls">
-            <button type="button" aria-pressed={watering} onClick={() => setWatering(!watering)}>
-              {watering ? "收起水壶" : "展示浇水动作"}
-            </button>
+            {watering
+              ? <button type="button" onClick={() => setWatering(false)}>收起水壶</button>
+              : <button type="button" disabled={!plantActions[0].availability.allowed}
+                  onClick={() => careForPlant("water")}>给盆栽浇水</button>}
           </div>}
 
           <header className="house-toolbar">
@@ -286,19 +342,13 @@ export function LivingGamePanel({
               {musicMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
           </header>
-          {activeRoom.id === "bedroom" && <div className="bedroom-layer-controls">
-            {[
-              ["blanket", "毛毯"],
-              ["lamp", "床前灯"],
-            ].map(([layer, label]) => (
-              <button key={layer} type="button" aria-pressed={layer === "blanket" ? blanketVisible : lampVisible}
-                onClick={() => setBedroomLayers(current => ({
-                  ...current, [layer]: !(layer === "blanket" ? blanketVisible : lampVisible),
-                }))}>
-                {label}
+          {activeRoom.id === "bedroom" && isBedroomLampPlaced(bed) &&
+            <div className="bedroom-layer-controls">
+              <button type="button" aria-pressed={bed.lamp} disabled={previewChoices}
+                onClick={() => setBedroomLayers(current => ({ ...current, lampPlaced: true, lamp: !current.lamp }))}>
+                床前灯
               </button>
-            ))}
-          </div>}
+            </div>}
 
           <audio
             ref={audioRef}
@@ -319,7 +369,7 @@ export function LivingGamePanel({
                 style={{ "--hotspot-x": `${location.x}%`, "--hotspot-y": `${location.y}%`, "--hotspot-delay": `${index * 60}ms` }}
                 key={item.id}
                 type="button"
-                onClick={() => onOpenMission(item.id)}
+                onClick={() => openMission(item)}
                 aria-label={`${location.label}：${item.title}${isDone ? "，已完成" : ""}`}
               >
                 <span className="hotspot-pulse" />
@@ -489,19 +539,25 @@ export function LivingGamePanel({
               </button>
             </div>
 
-            {completed ? (
+            {completed && !furnishingTask ? (
               <div className="living-complete">
                 <Sparkles size={21} />
                 <div>
                   <strong>这件小事，已经被好好收下了。</strong>
                   <p>获得生活印记「{mission.keepsake}」</p>
                 </div>
+                {mission.id === "balcony-herbs" && <button type="button" className="secondary-button"
+                  disabled={!plantActions[0].availability.allowed} onClick={() => careForPlant("water")}>给香草盆浇水</button>}
                 <button className="secondary-button" type="button" onClick={onCloseMission}>回到小屋</button>
               </div>
             ) : (
               <>
                 {hasMiniGame ? (
-                  <LivingMiniGame key={mission.id} missionId={mission.id} onComplete={onCompleteMiniGame} />
+                  <LivingMiniGame key={mission.id} missionId={mission.id} onSceneOptions={setCookingChoices}
+                    onComplete={outcome => {
+                      if (cooking) saveRoomTask(cookingChoices);
+                      onCompleteMiniGame(outcome);
+                    }} />
                 ) : (
                   <>
                     <div className="living-prompt">
@@ -516,17 +572,20 @@ export function LivingGamePanel({
                             className={selected ? "selected" : ""}
                             key={option}
                             type="button"
-                            onClick={() => selectOption(index, option)}
+                            onClick={() => selectOption(index)}
                             aria-pressed={selected}
                           >
                             {mission.kind === "sequence" && <small>{selection.length + 1}</small>}
                             {active && missionOpen && Object.hasOwn(taskArt, option) &&
-                              <img src={"/muse/task-props/" + taskArt[option] + ".webp"} alt="" width="36" height="36" />}
+                              <img src={`/muse/task-props/${mission.id === "balcony-herbs" && option === "迷迭香"
+                                ? "task-balcony-potted-rosemary" : taskArt[option]}.webp`} alt="" width="36" height="36" />}
                             <span>{option}</span>
                           </button>
                         );
                       })}
                     </div>
+                    {mission.id === "balcony-herbs" && <button type="button" className="secondary-button"
+                      disabled={!plantActions[0].availability.allowed} onClick={() => careForPlant("water")}>给香草盆浇水</button>}
                     <p className={`living-feedback ${feedback ? "visible" : ""}`} aria-live="polite">{feedback || " "}</p>
                   </>
                 )}

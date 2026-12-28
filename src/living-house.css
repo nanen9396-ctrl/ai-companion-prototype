@@ -184,6 +184,9 @@
 
 .plant-care-panel {
   position: absolute;
+  max-height: calc(100% - 72px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   right: 12px;
   bottom: 65px;
   left: 12px;
@@ -1440,4 +1443,39 @@
 .room-outfit img { display: block; width: 56px; margin: auto; }
 @media (prefers-reduced-motion: reduce) {
   .room-canvas > img { animation: none; }
+}
+
+.room-task-slot {
+  position: absolute;
+  left: clamp(12%, var(--task-x), 88%);
+  top: var(--task-y);
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  width: max-content;
+  max-width: 24%;
+  transform: translate(-50%, -88%);
+}
+
+/* Keep small props on room surfaces, clear of the interaction hotspots. */
+.room-task-slot[data-task-slot="herb-planter"] { left: 85%; top: 46%; }
+.room-task-slot[data-task-slot="flower-vase"] { left: 84%; top: 34%; }
+.room-task-slot[data-task-slot="stove-pot"] { left: 56%; top: 57%; }
+.room-task-slot[data-task-slot="oven"] { left: 82%; top: 55%; }
+.room-task-slot[data-task-slot="bed"] { left: 29%; top: 60%; }
+
+.room-task-slot img {
+  min-width: 0;
+  width: min(9vw, 80px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 40%));
+}
+
+.room-task-slot span {
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: rgb(35 27 20 / 82%);
+  color: white;
+  font-size: clamp(9px, 1.6vw, 12px);
 }

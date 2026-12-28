@@ -1114,9 +1114,9 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
     void loadLivingMissions(roomId, requestId);
   }
 
-  function openLivingMission(missionId) {
+  function openLivingMission(missionId, savedSelection = []) {
     setLivingGame((current) => ({ ...current, activeMissionId: missionId }));
-    setLivingSelection([]);
+    setLivingSelection(savedSelection);
     setLivingFeedback("");
     setLivingMissionOpen(true);
   }
@@ -1165,7 +1165,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
       completeLivingMission(activeLivingMission, {
         memory: `${activeLivingMission.title}：我们选择了${choices.join("、")}。`,
       });
-      return;
+      return outcome;
     }
 
     setLivingFeedback(
@@ -1173,6 +1173,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         ? `很好，接下来还有 ${activeLivingMission.answer.length - outcome.selection.length} 步。`
         : "再选一样，看看今晚的默契会落在哪里。",
     );
+    return outcome;
   }
 
   function completeLivingMiniGame(outcome = {}) {

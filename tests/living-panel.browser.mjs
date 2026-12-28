@@ -25,10 +25,10 @@ before(async () => {
           document.querySelector("main").hidden = !active;
           flushSync(() => root.render(<LivingGamePanel
             characterId={characterId} active={active} musicMuted={muted} onToggleMusic={() => draw({ room, muted: !muted })}
-            livingGame={{ activeRoom: room, outfitId: "home", completedIds: [], giftedIds: [], keepsakes: [] }}
+            livingGame={{ plant: { lastWaterAt: "2026-12-28T16:00:00Z" }, activeRoom: room, outfitId: "home", completedIds: [], giftedIds: [], keepsakes: [] }}
             giftPreview={livingShopItems.find(item => item.id === outfit)}
             mission={mission} visibleMissions={[mission]} missionOpen={open}
-            view="mission" selection={[0]} onChangeRoom={id => { changes.push(id); draw({ room: id, muted }); }}
+            view="mission" selection={[0]} onCarePlant={() => ({ ok: true })} onChangeRoom={id => { changes.push(id); draw({ room: id, muted }); }}
           />));
         };
       `,
@@ -109,21 +109,10 @@ test("reselecting a room keeps an unfinished mission; switching still works", as
   assert.equal(await page.locator(".house-character").getAttribute("src"), "/muse/room-layers/living-nanyu-kitchen-home-cook-layer.webp");
 });
 
-test("bed layers coexist, persist and stay with the selected companion", async t => {
+test("an untouched bedroom never loads a lamp or blanket", async t => {
   const page = await panel(t);
   await page.evaluate(() => draw({ room: "bedroom" }));
-  await page.getByRole("button", { name: /毛毯/ }).click();
-  await page.getByRole("button", { name: /床前灯/ }).click();
-  const layers = page.locator(".bed-surface-blanket, .bed-front-lamp-preview");
-  assert.equal(await layers.count(), 2);
-  await page.evaluate(() => draw({ room: "bedroom", characterId: "chiyan" }));
-  assert.equal(await layers.count(), 0);
-  assert.match(await page.locator(".house-character").getAttribute("src"), /living-chiyan-bedroom-home-sit-layer/);
-  await page.evaluate(() => draw({ room: "bedroom" }));
-  assert.equal(await layers.count(), 2);
-  assert.match(await page.evaluate(() => localStorage.getItem("yi.companion:v1:guest:nanyu:bedroomLayers")), /"lamp":true/);
-  await page.getByRole("button", { name: /床前灯/ }).click();
-  assert.equal(await layers.count(), 1);
+  assert.equal(await page.locator(".room-canvas img[src*='placed-bedroom']").count(), 0);
 });
 
 test("both roles use aligned layers, including the V5 balcony watering sequence", async t => {
@@ -138,7 +127,7 @@ test("both roles use aligned layers, including the V5 balcony watering sequence"
         image.width === images[0].width && image.height === images[0].height)));
       assert.ok((await page.locator(".house-character").getAttribute("src")).includes(characterId + "-" + room));
     }
-    await page.getByRole("button", { name: "展示浇水动作" }).click();
+    await page.getByRole("button", { name: "给盆栽浇水" }).click();
     const files = await page.locator(".room-canvas img").evaluateAll(images => images.map(img => img.src.split("/").pop()));
     assert.deepEqual(files, [
       "room-balcony-day.webp",
