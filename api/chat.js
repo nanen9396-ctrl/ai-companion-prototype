@@ -366,7 +366,9 @@ function referencedDevice(text, devices) {
 }
 
 function inferWeatherLocation(text, profile) {
-  const normalized = String(text || "").trim().replace(/^(?:今天|明天|后天|现在)/, "").replace(/的(?=天气|气温)/, "");
+  const normalized = text.trim()
+    .replace(/^(?:今天|明天|后天|现在)/, "")
+    .replace(/[，,\s]*(?:(?:今天|明天|后天|现在|实时)的?|的)?(?=天气|气温|温度|下雨|降雨|风速)/, "");
   const explicit = normalized.match(/(?:查一下|查询|看看|告诉我)?([\u4e00-\u9fa5A-Za-z]{2,20}?)(?:今天|现在|实时|明天|后天)?(?:天气|气温|温度|下雨|降雨|风速)/)?.[1];
   if (explicit && !/今天|现在|实时|明天|后天|这边|这里|当地|天气|气温|温度/.test(explicit)) return explicit;
   return profile?.location || "";
@@ -409,7 +411,6 @@ export default async function handler(req, res) {
     const previousText = cleanMessages.slice(0, -1).findLast(message => message.role === "user")?.content || "";
     const days = ["今天", "明天", "后天"].flatMap((label, index) => latestText.includes(label) ? [index] : []);
     const forecast = days.some(index => index > 0);
-    const locationText = latestText.replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
     const timeFollowup = /^(?:那)?(?:今天|现在|明天|后天)(?:的?(?:天气|气温|温度))?(?:呢|怎么样|如何)?[？?。]?$/;
     // Walk only consecutive time questions. Never inherit a city across a topic change.
     const weatherSource = timeFollowup.test(latestText)
@@ -467,6 +468,7 @@ export default async function handler(req, res) {
     };
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+    const locationText = (weatherContext ? weatherSource : latestText).replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
     const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温)|(?:天气|气温).*(?:分别|对比)/.test(locationText);
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
@@ -518,7 +520,7 @@ export default async function handler(req, res) {
     if (needsWeather) {
       const { toolCalls } = multipleLocations
         ? await callDeepSeek(apiKey, { messages: baseMessages, tools, tool_choice: "auto" }, { userId, signal, timings })
-        : { toolCalls: [{ args: { location: inferWeatherLocation(weatherContext ? weatherSource : locationText, profile) } }] };
+        : { toolCalls: [{ args: { location: inferWeatherLocation(locationText, profile) } }] };
       const observations = [];
       for (const { args } of toolCalls.slice(0, 3)) {
         const lookupStart = Date.now();

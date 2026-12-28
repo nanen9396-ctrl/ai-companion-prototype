@@ -223,6 +223,9 @@ test("tomorrow follows the last weather city and uses the provider forecast", as
     },
   });
   const both = await chat(message("上海明天和后天的天气"));
+  for (const query of ["上海，明天和后天的天气", "上海, 明天和后天的天气"]) {
+    assert.equal((await chat(message(query))).body.reply, both.body.reply);
+  }
   assert.match(both.body.reply, /上海.*01-04.*小雨.*\n上海.*01-05.*晴/);
   const result = await chat({ messages: [
     { role: "user", content: "上海天气" },
