@@ -65,3 +65,11 @@ for (const [name, response, expected] of [
     assert.equal(fetchMock.mock.callCount(), 1);
   });
 }
+
+test("an SSE failure after keep-alive preserves the server error", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    ': keep-alive\n\ndata: {"error":true,"status":502,"code":"CHAT_ERROR"}\n\n',
+    { headers: { "Content-Type": "text/event-stream" } },
+  ));
+  await assert.rejects(requestChat(payload), { status: 502, code: "CHAT_ERROR" });
+});

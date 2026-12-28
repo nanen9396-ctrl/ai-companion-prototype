@@ -610,7 +610,11 @@ export default async function handler(req, res) {
       await turn.release().catch(() => console.error("Could not release rejected turn"));
     }
     if (turn && usage && !deviceStarted) await turn.retry(usage).catch(() => {});
-    if (res.headersSent) return res.end();
+    if (res.destroyed || res.writableEnded) return;
+    if (res.headersSent) {
+      const failure = { error: true, code: error.code || "CHAT_ERROR", status: error.statusCode || 500 };
+      return res.end("data: " + JSON.stringify(failure) + "\n\n");
+    }
     if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
     return res.status(error.statusCode || 500).json({
       error: error.message || "Chat API error",

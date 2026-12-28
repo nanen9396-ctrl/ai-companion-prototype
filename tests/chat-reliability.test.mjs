@@ -289,3 +289,21 @@ test("synthetic streaming records phase timings for a signed-in device action", 
   assert.ok(result.timings.total >= result.timings.first);
   console.log("Synthetic device SSE (ms)", { ttfb, ...result.timings });
 });
+
+test("a failure after heartbeat terminates SSE with the upstream status", async t => {
+  offline(t, async () => {
+    await new Promise(resolve => setTimeout(resolve, 4100));
+    return new Response("invalid");
+  });
+  let terminal;
+  await handler({ method: "POST", headers: { accept: "text/event-stream" }, body: message("你好") }, {
+    setHeader() {},
+    write(frame) {
+      assert.match(frame, /^: keep-alive/);
+      this.headersSent = true;
+    },
+    end(frame) { terminal = JSON.parse(frame.slice(6)); },
+  });
+  assert.equal(terminal.error, true);
+  assert.equal(terminal.status, 502);
+});
