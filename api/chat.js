@@ -329,6 +329,11 @@ const weatherWords = /天气|气温|温度|下雨|降雨|雨伞|风速|冷不冷
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
 const readDevice = /状态|开着|关着|开了吗|关了吗|开了没|关了没|几度/;
 
+function deviceRequest(text) {
+  return deviceWords.test(text) && (readDevice.test(text) ||
+    /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关]|[开关]吗|设备列表/.test(text));
+}
+
 function deviceFor(label, devices) {
   const wanted = label.toLowerCase();
   const matches = devices.filter(device =>
@@ -404,11 +409,11 @@ export default async function handler(req, res) {
     const weatherSource = timeFollowup.test(latestText)
       ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
       : "";
-    const weatherContext = weatherWords.test(weatherSource) && !deviceWords.test(weatherSource);
-    const needsWeather = (!deviceWords.test(latestText) && weatherWords.test(latestText)) || weatherContext;
+    const weatherContext = weatherWords.test(weatherSource) && !deviceRequest(weatherSource);
+    const needsWeather = (!deviceRequest(latestText) && weatherWords.test(latestText)) || weatherContext;
     const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下|打开它|关掉它|关闭它|打开|关闭|调到[0-9]+度))[？?。]?$/.test(latestText)
-      && deviceWords.test(previousText);
-    const needsDevices = !needsWeather && (deviceWords.test(latestText) || deviceFollowup);
+      && deviceRequest(previousText);
+    const needsDevices = !needsWeather && (deviceRequest(latestText) || deviceFollowup);
     let storedProfile = null;
     let storedState = null;
     let storedDevices = [];

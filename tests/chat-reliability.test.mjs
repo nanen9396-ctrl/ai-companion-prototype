@@ -401,3 +401,11 @@ test("chained forecast questions keep the city, stop at a topic change and rejec
   await chat({ messages });
   assert.equal(attempts.length, 1);
 });
+
+test("ordinary stories about lanterns stay in conversation", async t => {
+  const { attempts, deviceWrites } = offline(t, () => completion("花灯好看吗？"));
+  const result = await chat(message("我昨晚去看了花灯"), true);
+  assert.match(result.body.reply, /花灯/);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(deviceWrites, []);
+});
