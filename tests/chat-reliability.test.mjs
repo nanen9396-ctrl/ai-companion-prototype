@@ -445,7 +445,16 @@ test("short status requests read recorded AC settings and lamp state", async t =
     assert.match((await chat(message(query), true)).body.reply, /客厅灯.*关闭/);
   }
   await chat(message("不要执行，打开客厅灯"), true);
-  await chat(message("要不要打开客厅灯？谢谢！"), true);
   assert.deepEqual(attempts, []);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("a device state used as the premise of advice stays in ordinary chat", async t => {
+  const { attempts, deviceWrites } = offline(t, () => completion("可以考虑调暗光线。"));
+  const questions = ["客厅灯开着会影响睡眠吗？谢谢！", "开着客厅灯睡觉好吗？", "要不要打开客厅灯？谢谢！"];
+  for (const text of questions) {
+    assert.match((await chat(message(text), true)).body.reply, /调暗光线/);
+  }
+  assert.equal(attempts.length, questions.length);
   assert.deepEqual(deviceWrites, []);
 });
