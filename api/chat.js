@@ -336,7 +336,7 @@ function weatherRequest(text) {
 
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
 // A status predicate must be the question itself, not the premise of advice.
-const readDevice = /(?:状态(?:是什么|如何|怎么样)?|[开关]着(?:的|没有)?|[开关]了(?:没|没有)?|几度|空调(?:现在|当前)?的?(?:设定|设置)?温度(?:是?多少度?)?)(?:吗|呢|么|嘛)?$/;
+const readDevice = /(?:状态(?:是什么|如何|怎么样)?|几度|空调(?:现在|当前)?的?(?:设定|设置)?温度(?:是?多少度?)?)(?:吗|呢|么|嘛)?$/;
 const shortDeviceQuestion = new RegExp(
   `^(?:那)?(?:现在|当前)?(?:(?:客厅|卧室|厨房|书房|阳台|房间|家里|餐厅|走廊|床头|卫生间)?的?(?:${deviceWords.source})|它|那个|这个)?(?:现在|当前)?呢[？?。]?$`,
 );
@@ -349,10 +349,17 @@ function questionClause(text) {
   return clauses.findLast(part => part && !courtesy.test(part)) || "";
 }
 
+function asksForStatus(text, message) {
+  if (shortDeviceQuestion.test(text) || readDevice.test(text)) return true;
+  if (!/[开关](?:着的?|了)(?:吗|呢|么|嘛|没|没有)?$/.test(text)) return false;
+  return /会不会|有没有|是不是|是否|(?:吗|呢|么|嘛|没|没有)$/.test(text) ||
+    message.includes(text + "？") || message.includes(text + "?");
+}
+
 function deviceRequest(message) {
   const text = questionClause(message);
-  if (outdoorWeather.test(text) || /影响|适合|建议|应不应该|应该|好不好|要不要|会不会|有什么好处/.test(text)) return false;
-  return deviceWords.test(text) && (shortDeviceQuestion.test(text) || readDevice.test(text) ||
+  if (outdoorWeather.test(text) || /影响|适合|建议|应不应该|应该|好不好|要不要|有什么好处/.test(text)) return false;
+  return deviceWords.test(text) && (asksForStatus(text, message) ||
     /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关](?!着|了)|[开关]吗|设备列表/.test(text));
 }
 
@@ -526,7 +533,7 @@ export default async function handler(req, res) {
         const expected = applyDeviceControlToList(currentDevices, device.device_name, action);
         const result = await executeDeviceControl(userId, device.device_name, action, currentDevices);
         payload = { reply: result, ...(result === expected?.content && { devices: expected.devices }) };
-      } else if (target && (shortDeviceQuestion.test(deviceQuestion) || readDevice.test(deviceQuestion))) {
+      } else if (target && asksForStatus(deviceQuestion, latestText)) {
         const status = { on: "开启", off: "关闭" }[target.status] || target.status;
         payload.reply = status ? `系统记录中，${target.device_name}的状态为${status}。` : "系统里还没有这台设备的状态。";
       }

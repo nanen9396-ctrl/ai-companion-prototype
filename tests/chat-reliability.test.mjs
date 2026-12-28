@@ -443,7 +443,7 @@ test("short status requests read recorded AC settings and lamp state", async t =
   for (const query of ["空调温度呢？", "空调温度是多少度？", "空调现在的设定温度是多少？"]) {
     assert.match((await chat(message(query), true)).body.reply, /空调.*24°C/);
   }
-  for (const query of ["客厅灯现在呢？", "外面下雨了，客厅灯开着吗？", "空调关了，客厅灯呢？", "客厅灯开着吗？谢谢！", "客厅灯现在呢，多谢。"]) {
+  for (const query of ["客厅灯会不会还开着？", "客厅灯关了没", "客厅灯现在呢？", "外面下雨了，客厅灯开着吗？", "空调关了，客厅灯呢？", "客厅灯开着吗？谢谢！", "客厅灯现在呢，多谢。"]) {
     assert.match((await chat(message(query), true)).body.reply, /客厅灯.*关闭/);
   }
   await chat(message("不要执行，打开客厅灯"), true);
@@ -465,5 +465,13 @@ test("AC advice does not query outdoor weather or adjust the device", async t =>
   const { deviceWrites } = offline(t, () => completion("看你觉得舒适的程度。"));
   const result = await chat(message("空调温度应该设为多少度？"), true);
   assert.match(result.body.reply, /舒适/);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("reports of completed actions are not requests for device status", async t => {
+  const { deviceWrites } = offline(t, () => completion("知道啦。"));
+  for (const report of ["我刚把客厅灯关了。", "客厅灯开着。", "我把灯开了，谢谢。"]) {
+    assert.equal((await chat(message(report), true)).body.reply, "知道啦。");
+  }
   assert.deepEqual(deviceWrites, []);
 });
