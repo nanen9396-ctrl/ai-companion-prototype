@@ -429,7 +429,12 @@ test("weather advice mentioning an appliance uses observations and never acts", 
       return Response.json({ code: "200", now: { text: "晴", temp: "28" } });
     },
   });
-  for (const query of ["上海今天天气适合开空调呢？", "空调关了，上海温度多少？"]) {
+  for (const query of [
+    "上海今天天气适合开空调呢？",
+    "空调关了，上海温度多少？",
+    "空调温度刚调低，上海温度多少？",
+    "上海温度多少，帮我查一下？",
+  ]) {
     const result = await chat(message(query), true);
     assert.match(result.body.reply, /上海.*晴.*28°C/);
   }
@@ -466,8 +471,10 @@ test("a device state used as the premise of advice stays in ordinary chat", asyn
 
 test("AC advice does not query outdoor weather or adjust the device", async t => {
   const { deviceWrites } = offline(t, () => completion("看你觉得舒适的程度。"));
-  const result = await chat(message("空调温度应该设为多少度？"), true);
-  assert.match(result.body.reply, /舒适/);
+  for (const query of ["空调温度应该设为多少度？", "空调开着，调到什么温度合适？"]) {
+    const result = await chat(message(query), true);
+    assert.match(result.body.reply, /舒适/);
+  }
   assert.deepEqual(deviceWrites, []);
 });
 

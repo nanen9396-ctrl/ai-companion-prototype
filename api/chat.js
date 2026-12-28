@@ -330,9 +330,18 @@ function applyDeviceControlToList(devices, deviceName, action) {
 }
 
 const outdoorWeather = /天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
-function weatherRequest(text) {
+function weatherQuery(text) {
+  // Keep standalone city prefixes, but exclude appliance settings from city extraction.
+  const appliance = /空调|加热器/;
+  const query = !appliance.test(text) ? text : text.split(/[，,；;。！？!?]/)
+    .filter(part => !appliance.test(part) || outdoorWeather.test(part))
+    .join("，");
+  if (outdoorWeather.test(query)) return query;
+
   const question = questionClause(text);
-  return outdoorWeather.test(text) || (/温度/.test(question) && !/空调|加热器/.test(question));
+  if (!question.includes("温度") || appliance.test(question)) return "";
+  if (appliance.test(text) && /调到|调成|调至|设定|设置|设为|调高|调低|合适|适宜/.test(question)) return "";
+  return query;
 }
 
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
@@ -345,7 +354,7 @@ const shortDeviceQuestion = new RegExp(
 // Use the final substantive clause for intent and read-only references. Writes always
 // require the complete user message to match an explicit command.
 function questionClause(text) {
-  const courtesy = /^(?:谢谢(?:你|您|啦|了)?|多谢|感谢(?:你|您)?|麻烦(?:你|您)了|辛苦了)[啊呀哦哈啦~～]*$/;
+  const courtesy = /^(?:(?:请|麻烦)?(?:帮我|给我)?查一下|谢谢(?:你|您|啦|了)?|多谢|感谢(?:你|您)?|麻烦(?:你|您)了|辛苦了)[啊呀哦哈啦~～]*$/;
   const clauses = text.split(/[，,；;。！？!?]/).map(part => part.trim());
   return clauses.findLast(part => part && !courtesy.test(part)) || "";
 }
@@ -442,10 +451,11 @@ export default async function handler(req, res) {
     const weatherSource = timeFollowup.test(latestText)
       ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
       : "";
-    const weatherContext = weatherRequest(weatherSource) && !deviceRequest(weatherSource);
+    const weatherContext = !deviceRequest(weatherSource) && weatherQuery(weatherSource);
     const deviceQuestion = questionClause(latestText);
     const requestsDevice = deviceRequest(latestText);
-    const needsWeather = (!requestsDevice && weatherRequest(latestText)) || weatherContext;
+    const weatherText = weatherContext || (!requestsDevice && weatherQuery(latestText)) || "";
+    const needsWeather = Boolean(weatherText);
     const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下|打开它|关掉它|关闭它|打开|关闭|调到[0-9]+度))[？?。]?$/.test(latestText)
       && deviceRequest(previousText);
     const needsDevices = !needsWeather && (requestsDevice || deviceFollowup);
@@ -496,7 +506,7 @@ export default async function handler(req, res) {
     };
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-    const locationText = (weatherContext ? weatherSource : latestText).replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
+    const locationText = weatherText.replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
     const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温)|(?:天气|气温).*(?:分别|对比)/.test(locationText);
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
