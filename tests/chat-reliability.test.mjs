@@ -204,6 +204,7 @@ test("an omitted device name resolves to a read-only lookup", async t => {
     { role: "user", content: "它开着吗？" },
   ] }, true);
   assert.match(result.body.reply, /客厅灯.*关闭/);
+  assert.match((await chat(message("客厅灯呢？"), true)).body.reply, /客厅灯.*关闭/);
   assert.deepEqual(deviceWrites, []);
 });
 

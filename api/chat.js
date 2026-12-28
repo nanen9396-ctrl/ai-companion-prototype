@@ -331,7 +331,7 @@ function applyDeviceControlToList(devices, deviceName, action) {
 
 const weatherWords = /天气|气温|温度|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
-const readDevice = /状态|开着|关着|开了吗|关了吗|开了没|关了没|几度/;
+const readDevice = /状态|开着|关着|开了吗|关了吗|开了没|关了没|几度|呢[？?]?$/;
 
 function deviceRequest(text) {
   return deviceWords.test(text) && (readDevice.test(text) ||
@@ -506,7 +506,7 @@ export default async function handler(req, res) {
         const expected = applyDeviceControlToList(currentDevices, device.device_name, action);
         const result = await executeDeviceControl(userId, device.device_name, action, currentDevices);
         payload = { reply: result, ...(result === expected?.content && { devices: expected.devices }) };
-      } else if (target && (/呢[？?]?$/.test(latestText) || readDevice.test(latestText))) {
+      } else if (target && readDevice.test(latestText)) {
         const status = { on: "开启", off: "关闭" }[target.status] || target.status;
         payload.reply = status ? `系统记录中，${target.device_name}的状态为${status}。` : "系统里还没有这台设备的状态。";
       }
