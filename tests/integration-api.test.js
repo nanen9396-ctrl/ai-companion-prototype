@@ -185,6 +185,10 @@ test("clearing and reminder scheduling are serialized per account", async () => 
 test("unchanged polling preserves identity, only edited fields are marked dirty", async () => {
   const { mergeInbox, changedFields } = await import("../src/cloudState.js");
   const old = [{ id: "x", reminderId: "r" }];
+  const local = { messages: ["synthetic"], tasks: [] };
+  const edited = { ...local, tasks: [1] };
+  assert.deepEqual(changedFields(null, local, local), {});
+  assert.deepEqual(changedFields(null, edited, local), edited);
   assert.equal(mergeInbox(old, [...old]), old);
   assert.deepEqual(mergeInbox(old, []), []);
   assert.deepEqual(changedFields({ messages: [], tasks: [] }, { messages: [], tasks: [1] }), { tasks: [1] });

@@ -613,6 +613,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const generationKey = scopedKey(scope, "stateGeneration");
   const generation = useRef(null);
   const savedCloud = useRef(null);
+  const initialSnapshot = useRef(null);
   const revision = useRef(null);
   const cloudConflict = useRef(false);
   const livingRoomRequestRef = useRef(0);
@@ -822,7 +823,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (cancelled) return;
         generation.current = data.generation || null;
         revision.current = data.revision || null;
-        savedCloud.current = null;
+        initialSnapshot.current = null;
+        savedCloud.current = data.state ? {} : null;
         cloudConflict.current = false;
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
@@ -884,13 +886,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       appearance: primaryAppearance,
       freeMessagesSent,
     });
-    if (!savedCloud.current) {
-      savedCloud.current = snapshot;
+    if (!initialSnapshot.current) {
+      initialSnapshot.current = snapshot;
+      if (savedCloud.current) savedCloud.current = snapshot;
       return;
     }
     async function save() {
       if (cloudConflict.current) return;
-      const state = changedFields(savedCloud.current, snapshot);
+      const state = changedFields(savedCloud.current, snapshot, initialSnapshot.current);
       if (!Object.keys(state).length) return;
       const response = await fetch("/api/state", {
         method: "PUT",
