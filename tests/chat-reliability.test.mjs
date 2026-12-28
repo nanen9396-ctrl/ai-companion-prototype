@@ -28,10 +28,14 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
       attempts.push(options);
       return model(options, attempts.length);
     }
-    if (hostname === "weather.invalid") return weather(options);
+    if (hostname === "weather.invalid") return weather(options, new URL(url));
     assert.equal(hostname, "db.invalid");
     if (pathname.endsWith("/devices")) {
-      if (options.method === "PATCH") deviceWrites.push(JSON.parse(options.body).status);
+      if (options.method === "PATCH") {
+        const { status } = JSON.parse(options.body);
+        deviceWrites.push(status);
+        return Response.json([{ id: "lamp", status }]);
+      }
       return Response.json([{ id: "lamp", device_name: "客厅灯", status: "off" }]);
     }
     if (pathname.endsWith("/claim_chat_turn")) {
@@ -172,21 +176,50 @@ test("invalid JSON and empty completions are not successful replies", async (t) 
   assert.equal(attempts.length, 3);
 });
 
-test("a failed tool summary preserves the actual device result without repeating the action", async (t) => {
-  const { attempts, deviceWrites, scopes } = offline(t, (_, n) => {
-    if (n === 1) return Response.json({ choices: [{ message: { tool_calls: [{
-      function: { name: "control_device", arguments: '{"device_name":"客厅灯","action":"turn_on"}' },
-    }] } }] });
-    return new Response(null, { status: 502 });
-  });
-  const result = await chat(message("屋里太暗了"), true);
-  assert.equal(result.status, 200);
+test("only an explicit device command changes the stored state", async t => {
+  const { attempts, deviceWrites } = offline(t, () => completion("我在。"));
+  for (const text of ["如果要打开客厅灯呢？", "不要打开客厅灯", "我昨晚说打开客厅灯", "它开一下"]) {
+    await chat({ messages: [message("客厅灯状态").messages[0], { role: "assistant", content: "系统记录为关闭。" }, message(text).messages[0]] }, true);
+  }
+  assert.deepEqual(deviceWrites, []);
+  assert.equal(attempts.length, 0);
+  const result = await chat(message("打开客厅灯"), true);
   assert.equal(result.body.reply, "客厅灯已打开。");
   assert.equal(result.body.devices[0].status, "on");
-  assert.deepEqual(scopes, ["chat_minute"]);
   assert.deepEqual(deviceWrites, ["on"]);
-  assert.equal(attempts.length, 3);
-  assert.ok(attempts.every(({ signal }) => signal === attempts[0].signal));
+});
+
+test("an omitted device name resolves to a read-only lookup", async t => {
+  const { deviceWrites } = offline(t, () => completion("unexpected"));
+  const result = await chat({ messages: [
+    { role: "user", content: "客厅灯怎么样？" },
+    { role: "assistant", content: "客厅灯已经开启。" },
+    { role: "user", content: "它开着吗？" },
+  ] }, true);
+  assert.match(result.body.reply, /客厅灯.*关闭/);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("tomorrow follows the last weather city and uses the provider forecast", async t => {
+  const { attempts } = offline(t, () => completion("unexpected"), {
+    weather(_, url) {
+      if (url.pathname.includes("/geo/")) {
+        assert.equal(url.searchParams.get("location"), "上海");
+        return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
+      }
+      assert.equal(url.pathname, "/v7/weather/3d");
+      return Response.json({ code: "200", daily: [{}, {
+        fxDate: "2027-01-04", textDay: "小雨", textNight: "多云", tempMin: "3", tempMax: "6",
+      }] });
+    },
+  });
+  const result = await chat({ messages: [
+    { role: "user", content: "上海天气" },
+    { role: "assistant", content: "上海现在晴。" },
+    { role: "user", content: "明天呢？" },
+  ] });
+  assert.match(result.body.reply, /上海.*预报.*小雨/);
+  assert.equal(attempts.length, 0);
 });
 
 test("anonymous tool denial never sends a fabricated device update", async (t) => {
@@ -232,7 +265,7 @@ test("a malformed tool batch cannot partially execute a valid device command", a
     { function: { name: "control_device", arguments: '{"device_name":"客厅灯","action":"turn_on"}' } },
     null,
   ] } }] }));
-  const result = await chat(message("屋里太暗了"), true);
+  const result = await chat(message("陪我聊聊"), true);
   assert.deepEqual(deviceWrites, []);
   assert.equal(result.status, 502);
 });

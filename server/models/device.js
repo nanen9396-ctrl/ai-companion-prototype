@@ -134,6 +134,6 @@ export async function executeDeviceControl(userId, deviceName, action, knownDevi
     return "暂不支持该操作。";
   }
 
-  await updateDevice(userId, device.id, { status });
-  return result;
+  const updated = await updateDevice(userId, device.id, { status });
+  return updated?.status === status ? result : "设备状态更新未确认，请在设备面板核对。";
 }
