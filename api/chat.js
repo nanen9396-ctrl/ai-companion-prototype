@@ -136,7 +136,7 @@ function qweatherInvalidResponseError(stage, result) {
   return `和风天气${stage}接口返回 HTTP ${result.status || "未知"}，未收到有效 JSON 数据。请检查 QWEATHER_API_HOST 是否为控制台“设置 > API Host”中的专属域名，并确认 API Key 属于同一项目。`;
 }
 
-async function getWeatherRaw(location, chatSignal, day) {
+async function getWeatherRaw(location, chatSignal, days) {
   const place = String(location || "").trim();
   if (!place) return "还没有你的地理位置。你可以先在激活资料里填写城市。";
 
@@ -160,18 +160,22 @@ async function getWeatherRaw(location, chatSignal, day) {
     return `和风天气无法识别“${place}”（城市查询错误码：${geo.data?.code || "未知错误"}）。`;
   }
 
-  const endpoint = day ? "3d" : "now";
+  const endpoint = days?.length ? "3d" : "now";
   const weather = await fetchJson(
     `https://${apiHost}/v7/weather/${endpoint}?location=${encodeURIComponent(city.id)}&lang=zh`,
     options,
   );
   if (weather.error) return qweatherConnectionError(apiHost, weather.error);
-  if (day) {
-    const daily = weather.data?.daily?.[day];
-    if (!weather.ok || weather.data?.code !== "200" || !daily?.textDay || !daily?.textNight ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(daily.fxDate) ||
-      ![daily.tempMin, daily.tempMax].every(temp => /^-?\d+$/.test(temp))) return WEATHER_FAILURE;
-    return `${city.name || place} ${daily.fxDate}预报：白天${daily.textDay}，夜间${daily.textNight}，${daily.tempMin}–${daily.tempMax}°C。`;
+  if (days?.length) {
+    const forecasts = [];
+    for (const day of days) {
+      const daily = weather.data?.daily?.[day];
+      if (!weather.ok || weather.data?.code !== "200" || !daily?.textDay || !daily?.textNight ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(daily.fxDate) ||
+        ![daily.tempMin, daily.tempMax].every(temp => /^-?\d+$/.test(temp))) return WEATHER_FAILURE;
+      forecasts.push(`${city.name || place} ${daily.fxDate}预报：白天${daily.textDay}，夜间${daily.textNight}，${daily.tempMin}–${daily.tempMax}°C。`);
+    }
+    return forecasts.join("\n");
   }
   const now = weather.data?.now;
   if (!weather.ok || weather.data?.code !== "200" || !now) {
@@ -192,13 +196,13 @@ function waitForLocalTelemetry(write) {
 
 async function getWeather(location, context) {
   const startedAt = Date.now();
-  const result = await getWeatherRaw(location, context.signal, context.day);
+  const result = await getWeatherRaw(location, context.signal, context.days);
   const failed = result === WEATHER_FAILURE || /^(?:还没有|和风天气)/.test(String(result));
   await waitForLocalTelemetry(recordApiEvent({
     userId: context.userId,
     route: "/api/chat",
     provider: "qweather",
-    operation: context.day ? "daily_forecast" : "current_weather",
+    operation: context.days?.length ? "daily_forecast" : "current_weather",
     statusCode: failed ? 502 : 200,
     durationMs: Date.now() - startedAt,
     errorCategory: failed ? "weather_unavailable" : "",
@@ -403,7 +407,9 @@ export default async function handler(req, res) {
     timings.auth = Date.now() - started;
     const dbStarted = Date.now();
     const previousText = cleanMessages.slice(0, -1).findLast(message => message.role === "user")?.content || "";
-    const day = /后天/.test(latestText) ? 2 : /明天/.test(latestText) ? 1 : 0;
+    const days = ["今天", "明天", "后天"].flatMap((label, index) => latestText.includes(label) ? [index] : []);
+    const forecast = days.some(index => index > 0);
+    const locationText = latestText.replace(/(?:今天|明天|后天)(?:[和与、到至](?:今天|明天|后天))+/g, "");
     const timeFollowup = /^(?:那)?(?:今天|现在|明天|后天)(?:的?(?:天气|气温|温度))?(?:呢|怎么样|如何)?[？?。]?$/;
     // Walk only consecutive time questions. Never inherit a city across a topic change.
     const weatherSource = timeFollowup.test(latestText)
@@ -461,7 +467,7 @@ export default async function handler(req, res) {
     };
 
     const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-    const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温)|(?:天气|气温).*(?:分别|对比)/.test(latestText);
+    const multipleLocations = !weatherContext && /(?:和|与|、).*(?:天气|气温)|(?:天气|气温).*(?:分别|对比)/.test(locationText);
     if (((!needsWeather && !needsDevices && !direct) || multipleLocations) && !apiKey) {
       return res.status(500).json({ error: "Missing DEEPSEEK_API_KEY" });
     }
@@ -506,19 +512,19 @@ export default async function handler(req, res) {
       return respond(await finalizePayload({ ...payload, ...usage }));
     }
 
-    if (needsWeather && /下周|下月|周末|今晚|昨天|前天|(?:星期|周)[一二三四五六日天]|\d+[月日号]|以后|未来|预报(?!.*(?:明天|后天))/.test(latestText) && !day) {
+    if (needsWeather && /下周|下月|周末|今晚|昨天|前天|(?:星期|周)[一二三四五六日天]|\d+[月日号]|以后|未来|预报(?!.*(?:明天|后天))/.test(latestText) && !forecast) {
       return respond(await finalizePayload({ reply: "目前可以查询实况、明天或后天的预报。请指定其中一个时间。", ...usage }));
     }
     if (needsWeather) {
       const { toolCalls } = multipleLocations
         ? await callDeepSeek(apiKey, { messages: baseMessages, tools, tool_choice: "auto" }, { userId, signal, timings })
-        : { toolCalls: [{ args: { location: inferWeatherLocation(weatherContext ? weatherSource : latestText, profile) } }] };
+        : { toolCalls: [{ args: { location: inferWeatherLocation(weatherContext ? weatherSource : locationText, profile) } }] };
       const observations = [];
       for (const { args } of toolCalls.slice(0, 3)) {
         const lookupStart = Date.now();
         const location = args.location || profile?.location;
         if (multipleLocations && (!location || !latestText.includes(location))) continue;
-        const observation = await getWeather(location, { userId, signal, day });
+        const observation = await getWeather(location, { userId, signal, days: forecast ? days : [] });
         observations.push(multipleLocations && observation === WEATHER_FAILURE ? location + "：" + observation : observation);
         timings.tool += Date.now() - lookupStart;
       }

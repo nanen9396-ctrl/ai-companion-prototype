@@ -217,9 +217,13 @@ test("tomorrow follows the last weather city and uses the provider forecast", as
       assert.equal(url.pathname, "/v7/weather/3d");
       return Response.json({ code: "200", daily: [{}, {
         fxDate: "2027-01-04", textDay: "小雨", textNight: "多云", tempMin: "3", tempMax: "6",
+      }, {
+        fxDate: "2027-01-05", textDay: "晴", textNight: "阴", tempMin: "2", tempMax: "8",
       }] });
     },
   });
+  const both = await chat(message("上海明天和后天的天气"));
+  assert.match(both.body.reply, /上海.*01-04.*小雨\n上海.*01-05.*晴/);
   const result = await chat({ messages: [
     { role: "user", content: "上海天气" },
     { role: "assistant", content: "上海现在晴。" },
