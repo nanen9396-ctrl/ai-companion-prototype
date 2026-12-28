@@ -46,3 +46,38 @@ revoke all on function public.clear_companion_records(text, text) from public, a
 revoke all on function public.schedule_companion_reminder(jsonb, text) from public, anon, authenticated;
 grant execute on function public.clear_companion_records(text, text) to service_role;
 grant execute on function public.schedule_companion_reminder(jsonb, text) to service_role;
+
+-- Claim and publish together. Also repair previously fired jobs missing a notice.
+create or replace function public.deliver_companion_reminders(p_user_id text, p_before timestamptz)
+returns integer
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  delivered integer;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('companion:' || p_user_id, 0));
+  with claimed as (
+    update reminder_jobs j set status = 'fired', updated_at = now()
+    where j.user_id = p_user_id and j.trigger_at <= p_before
+      and (j.status = 'pending' or (j.status = 'fired' and not exists (
+        select 1 from user_notifications n where n.reminder_id = j.id
+          and n.user_id = j.user_id and (n.cancelled_at is null or n.created_at >= j.updated_at)
+      )))
+    returning j.*
+  )
+  insert into user_notifications(id, user_id, reminder_id, type, title, body, source_id, metadata)
+  select 'notice_' || id, user_id, id, 'schedule_reminder', '今日安排提醒',
+    title || ' · ' || to_char(trigger_at at time zone 'Asia/Shanghai', 'HH24:MI'), task_id,
+    jsonb_build_object('taskId', task_id, 'title', title, 'note', note, 'triggerAt', trigger_at)
+  from claimed
+  on conflict (id) do update set body = excluded.body, metadata = excluded.metadata,
+    created_at = now(), read_at = null, cancelled_at = null;
+  get diagnostics delivered = row_count;
+  return delivered;
+end;
+$$;
+
+revoke all on function public.deliver_companion_reminders(text, timestamptz) from public, anon, authenticated;
+grant execute on function public.deliver_companion_reminders(text, timestamptz) to service_role;
