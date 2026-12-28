@@ -69,7 +69,8 @@ begin
   )
   insert into user_notifications(id, user_id, reminder_id, type, title, body, source_id, metadata)
   select 'notice_' || id, user_id, id, 'schedule_reminder', '今日安排提醒',
-    title || ' · ' || to_char(trigger_at at time zone 'Asia/Shanghai', 'HH24:MI'), task_id,
+    title || ' · ' || to_char(trigger_at at time zone
+      coalesce((select name from pg_timezone_names where name = claimed.timezone), 'Asia/Shanghai'), 'HH24:MI'), task_id,
     jsonb_build_object('taskId', task_id, 'title', title, 'note', note, 'triggerAt', trigger_at)
   from claimed
   on conflict (id) do update set body = excluded.body, metadata = excluded.metadata,

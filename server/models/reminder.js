@@ -83,6 +83,16 @@ export async function upsertReminder(userId, input, generation = null) {
   });
 }
 
+function reminderTime(reminder) {
+  const date = new Date(reminder.trigger_at);
+  const options = { hour: "2-digit", minute: "2-digit", hour12: false };
+  try {
+    return date.toLocaleTimeString("zh-CN", { ...options, timeZone: reminder.timezone || "Asia/Shanghai" });
+  } catch {
+    return date.toLocaleTimeString("zh-CN", { ...options, timeZone: "Asia/Shanghai" });
+  }
+}
+
 function notificationRecord(userId, reminder, now) {
   return {
     id: `notice_${reminder.id}`,
@@ -90,7 +100,7 @@ function notificationRecord(userId, reminder, now) {
     reminder_id: reminder.id,
     type: "schedule_reminder",
     title: "今日安排提醒",
-    body: `${reminder.title} · ${new Date(reminder.trigger_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}`,
+    body: `${reminder.title} · ${reminderTime(reminder)}`,
     source_id: reminder.task_id,
     metadata: { taskId: reminder.task_id, title: reminder.title, note: reminder.note, triggerAt: reminder.trigger_at },
     created_at: now,

@@ -19,6 +19,9 @@ begin
   alter table user_notifications drop constraint fixture_failure;
   if deliver_companion_reminders('fixture-delivery', cutoff) <> 1 then raise exception 'retry failed'; end if;
   if deliver_companion_reminders('fixture-delivery', cutoff) <> 0 then raise exception 'duplicate'; end if;
+  if (select body from user_notifications where reminder_id = 'fixture-job') is distinct from 'Test · 00:00' then
+    raise exception 'wrong reminder timezone';
+  end if;
   delete from user_notifications where user_id = 'fixture-delivery';
   if deliver_companion_reminders('fixture-delivery', cutoff) <> 1 then raise exception 'repair failed'; end if;
   perform clear_companion_records('fixture-delivery', 'fresh');
