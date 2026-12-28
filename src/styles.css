@@ -3744,3 +3744,16 @@ button {
     width: 72%;
   }
 }
+
+.sync-warning {
+  position: fixed;
+  inset: env(safe-area-inset-top, 0) 0 auto;
+  margin: auto;
+  max-width: 42rem;
+  z-index: 100;
+  padding: 12px;
+  background: #fff1dc;
+  color: #6a391a;
+  text-align: center;
+}
+.sync-warning button { margin-inline: 8px; text-decoration: underline; }

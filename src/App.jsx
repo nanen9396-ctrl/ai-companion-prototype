@@ -616,6 +616,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const initialSnapshot = useRef(null);
   const revision = useRef(null);
   const cloudConflict = useRef(false);
+  const conflictKey = scopedKey(scope, "unsynced");
+  const [conflictCopy, setConflictCopy] = useState(() => readLocal(conflictKey, null));
+
+  function preserveConflict(snapshot) {
+    const copy = { generation: generation.current, snapshot };
+    writeLocal(conflictKey, copy);
+    setConflictCopy(copy);
+  }
   const livingRoomRequestRef = useRef(0);
   const homePortraitTimerRef = useRef(null);
   const homeAudioRef = useRef(null);
@@ -829,6 +837,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
           // from a stale local copy, even if this tab first opened offline.
+          localStorage.removeItem(conflictKey);
           const fields = ["messages", "activities", "preferences", "livingGame", "modelTone", "appearance"];
           for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
           for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
@@ -891,6 +900,10 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       if (savedCloud.current) savedCloud.current = snapshot;
       return;
     }
+    if (cloudConflict.current) {
+      preserveConflict(snapshot);
+      return;
+    }
     async function save() {
       if (cloudConflict.current) return;
       const state = changedFields(savedCloud.current, snapshot, initialSnapshot.current);
@@ -903,7 +916,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       if (response.status === 409) {
         cloudConflict.current = true;
         setCloudReady(false);
-        setNotice("另一设备已更新记录，本机改动未上传。请先导出本机记录再刷新。");
+        preserveConflict(snapshot);
         return;
       }
       if (!response.ok) throw new Error("Cloud sync failed");
@@ -1963,6 +1976,20 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   return (
     <main className="app-shell">
+      {conflictCopy && <aside className="sync-warning" role="alert">
+        另一设备已更新记录，本机改动未上传。请导出副本后刷新核对。
+        <button type="button" onClick={() => {
+          const url = URL.createObjectURL(new Blob([JSON.stringify(conflictCopy.snapshot)], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "乙伴-未同步记录.json";
+          link.click();
+          URL.revokeObjectURL(url);
+          localStorage.removeItem(conflictKey);
+          setConflictCopy(null);
+          if (cloudConflict.current) window.location.reload();
+        }}>导出未同步记录</button>
+      </aside>}
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
