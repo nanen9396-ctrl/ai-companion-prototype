@@ -340,7 +340,12 @@ function ambientTemperature(clause) {
   return !climateAppliance.test(subject) && !/调到|调成|调至|设定|设置|设为|调高|调低/.test(subject);
 }
 
-function weatherQuery(text) {
+function weatherQuery(message) {
+  // Keep indoor readings out of both weather intent and city extraction.
+  const text = message.replace(
+    /(?:室内|屋内|屋里|家里|家中|房间|卧室|客厅|厨房|办公室)[里内]?(?:现在|当前|今天)?的?(?:气温|温度)/g,
+    "室温",
+  );
   const hasAppliance = climateAppliance.test(text);
   const query = !hasAppliance ? text : text.split(/[，,；;。！？!?]/)
     .filter(part => !climateAppliance.test(part) || outdoorWeather.test(part) || ambientTemperature(part))

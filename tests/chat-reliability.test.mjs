@@ -439,6 +439,7 @@ test("weather advice mentioning an appliance uses observations and never acts", 
     "空调开着，上海现在的温度跑步合适吗？",
     "空调开着，上海当前温度适宜跑步吗？",
     "上海温度适合开空调吗？",
+    "室内温度很高，上海现在气温多少？",
   ]) {
     const result = await chat(message(query), true);
     assert.match(result.body.reply, /上海.*晴.*28°C/);
@@ -476,7 +477,13 @@ test("a device state used as the premise of advice stays in ordinary chat", asyn
 
 test("AC advice does not query outdoor weather or adjust the device", async t => {
   const { deviceWrites } = offline(t, () => completion("看你觉得舒适的程度。"));
-  for (const query of ["空调温度应该设为多少度？", "空调开着，调到什么温度合适？"]) {
+  for (const query of [
+    "空调温度应该设为多少度？",
+    "空调开着，调到什么温度合适？",
+    "室内温度太高想开空调怎么办？",
+    "房间里的温度太高怎么办？",
+    "屋里气温太高了怎么办？",
+  ]) {
     const result = await chat(message(query), true);
     assert.match(result.body.reply, /舒适/);
   }
