@@ -441,10 +441,11 @@ test("short status requests read recorded AC settings and lamp state", async t =
     ],
   });
   assert.match((await chat(message("空调温度呢？"), true)).body.reply, /空调.*24°C/);
-  for (const query of ["客厅灯现在呢？", "外面下雨了，客厅灯开着吗？", "空调关了，客厅灯呢？"]) {
+  for (const query of ["客厅灯现在呢？", "外面下雨了，客厅灯开着吗？", "空调关了，客厅灯呢？", "客厅灯开着吗？谢谢！", "客厅灯现在呢，多谢。"]) {
     assert.match((await chat(message(query), true)).body.reply, /客厅灯.*关闭/);
   }
   await chat(message("不要执行，打开客厅灯"), true);
+  await chat(message("要不要打开客厅灯？谢谢！"), true);
   assert.deepEqual(attempts, []);
   assert.deepEqual(deviceWrites, []);
 });
