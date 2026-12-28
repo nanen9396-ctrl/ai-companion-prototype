@@ -18,7 +18,7 @@ const message = (content) => ({ messages: [{ role: "user", content }] });
 
 const turnIdAt = (time = Date.now()) => `${time}.${crypto.randomUUID()}`;
 
-function offline(t, model, { productGate, weather, exhausted = false } = {}) {
+function offline(t, model, { productGate, weather, devices, exhausted = false } = {}) {
   const turns = new Map();
   const scopes = [];
   const products = [];
@@ -38,7 +38,7 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
         deviceWrites.push(status);
         return Response.json([{ id: "lamp", status }]);
       }
-      return Response.json([{ id: "lamp", device_name: "客厅灯", status: "off" }]);
+      return Response.json(devices || [{ id: "lamp", device_name: "客厅灯", status: "off" }]);
     }
     if (pathname.endsWith("/claim_chat_turn")) {
       const { p_key } = JSON.parse(options.body);
@@ -430,5 +430,18 @@ test("weather advice mentioning an appliance uses observations and never acts", 
   });
   const result = await chat(message("上海今天天气适合开空调呢？"), true);
   assert.match(result.body.reply, /上海.*晴.*28°C/);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("short status requests read recorded AC settings and lamp state", async t => {
+  const { attempts, deviceWrites } = offline(t, () => completion("unexpected"), {
+    devices: [
+      { id: "ac", device_name: "空调", status: "24°C" },
+      { id: "lamp", device_name: "客厅灯", status: "off" },
+    ],
+  });
+  assert.match((await chat(message("空调温度呢？"), true)).body.reply, /空调.*24°C/);
+  assert.match((await chat(message("客厅灯现在呢？"), true)).body.reply, /客厅灯.*关闭/);
+  assert.deepEqual(attempts, []);
   assert.deepEqual(deviceWrites, []);
 });
