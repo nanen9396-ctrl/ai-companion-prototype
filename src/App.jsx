@@ -370,6 +370,7 @@ export function App() {
   const [restoredProfile, setRestoredProfile] = useState(null);
   const [needsSetup, setNeedsSetup] = useState(false);
   const storedSession = useRef(session);
+  const [resetGeneration, setResetGeneration] = useState(null);
   const [volatile, setVolatile] = useState(false);
   useEffect(() => {
     const warn = () => setVolatile(true);
@@ -440,11 +441,11 @@ export function App() {
   const scope = accountScope(session?.userId);
   return <>
     {volatile && <div className="sync-warning" role="alert">浏览器存储不可用，请在离开前导出本机记录。</div>}
-    <AccountApp key={scope} scope={scope} initialActivation={session}
+    <AccountApp key={JSON.stringify([scope, resetGeneration])} onReset={setResetGeneration} scope={scope} initialActivation={session}
     initialProfile={restoredProfile} needsSetup={needsSetup} activationStatus={activationStatus} onAccountChange={changeAccount} /></>;
 }
 
-function AccountApp({ scope, initialActivation, initialProfile, needsSetup, activationStatus, onAccountChange }) {
+function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSetup, activationStatus, onAccountChange }) {
   const storageKeys = useMemo(() => ({
     ...legacyKeys,
     ...Object.fromEntries(baseAccountKeys.map(name => [name, scopedKey(scope, name)])),
@@ -873,7 +874,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
           for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
           localStorage.setItem(generationKey, JSON.stringify(generation.current));
-          window.location.reload();
+          onReset(generation.current);
           return;
         }
         sessionValid = true;
@@ -1569,7 +1570,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       if (!keep.has(key)) localStorage.removeItem(key);
     });
     localCompanionData(scope, true);
-    if (clearedGeneration) writeLocal(generationKey, clearedGeneration);
+    if (clearedGeneration) {
+      writeLocal(generationKey, clearedGeneration);
+      onReset(clearedGeneration);
+      return;
+    }
     window.location.reload();
   }
 

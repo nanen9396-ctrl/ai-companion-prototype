@@ -377,3 +377,23 @@ test("a stalled session exposes only the shell until a verified retry", async ()
     await context.close();
   }
 });
+
+test("a blocked deletion marker resets the account without a reload loop", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.addInitScript(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.endsWith(":stateGeneration")) throw new Error("storage full");
+        save.call(this, key, value);
+      };
+    });
+    await page.route("**/api/state", route => route.fulfill({ json: {
+      generation: "cleared", state: { messages: [{ from: "him", text: "清空后新记录", time: "10:00" }] },
+    } }));
+    await localSetup(page, { "ai-companion.activation": activation("account-a", "fixture-session-a") });
+    await expectText(page, "清空后新记录");
+  } finally {
+    await context.close();
+  }
+});
