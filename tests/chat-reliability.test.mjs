@@ -412,8 +412,23 @@ test("chained forecast questions keep the city, stop at a topic change and rejec
 
 test("ordinary stories about lanterns stay in conversation", async t => {
   const { attempts, deviceWrites } = offline(t, () => completion("花灯好看吗？"));
+  await chat(message("你喜欢什么样的花灯呢？"), true);
   const result = await chat(message("我昨晚去看了花灯"), true);
   assert.match(result.body.reply, /花灯/);
-  assert.equal(attempts.length, 1);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(deviceWrites, []);
+});
+
+test("weather advice mentioning an appliance uses observations and never acts", async t => {
+  const { deviceWrites } = offline(t, () => completion("unexpected"), {
+    weather(_, url) {
+      if (url.pathname.includes("/geo/")) {
+        return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
+      }
+      return Response.json({ code: "200", now: { text: "晴", temp: "28" } });
+    },
+  });
+  const result = await chat(message("上海今天天气适合开空调呢？"), true);
+  assert.match(result.body.reply, /上海.*晴.*28°C/);
   assert.deepEqual(deviceWrites, []);
 });

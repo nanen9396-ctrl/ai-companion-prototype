@@ -329,12 +329,17 @@ function applyDeviceControlToList(devices, deviceName, action) {
   return { content, devices: nextDevices };
 }
 
-const weatherWords = /天气|气温|温度|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
+const outdoorWeather = /天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
+const weatherWords = new RegExp(outdoorWeather.source + "|温度");
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
-const readDevice = /状态|开着|关着|开了吗|关了吗|开了没|关了没|几度|呢[？?]?$/;
+const readDevice = /状态|开着|关着|开了吗|关了吗|开了没|关了没|几度/;
+const shortDeviceQuestion = new RegExp(
+  `^(?:那)?(?:(?:客厅|卧室|厨房|书房|阳台|房间|家里|餐厅|走廊|床头|卫生间)?的?(?:${deviceWords.source})|它|那个|这个)?呢[？?。]?$`,
+);
 
 function deviceRequest(text) {
-  return deviceWords.test(text) && (readDevice.test(text) ||
+  if (outdoorWeather.test(text)) return false;
+  return deviceWords.test(text) && (shortDeviceQuestion.test(text) || readDevice.test(text) ||
     /打开|开启|关闭|关掉|关上|调到|设为|设置到|控制|查看|查一下|怎么样|开一下|关一下|(?:^|请|帮我|麻烦)[开关]|[开关]吗|设备列表/.test(text));
 }
 
@@ -506,7 +511,7 @@ export default async function handler(req, res) {
         const expected = applyDeviceControlToList(currentDevices, device.device_name, action);
         const result = await executeDeviceControl(userId, device.device_name, action, currentDevices);
         payload = { reply: result, ...(result === expected?.content && { devices: expected.devices }) };
-      } else if (target && readDevice.test(latestText)) {
+      } else if (target && (shortDeviceQuestion.test(latestText) || readDevice.test(latestText))) {
         const status = { on: "开启", off: "关闭" }[target.status] || target.status;
         payload.reply = status ? `系统记录中，${target.device_name}的状态为${status}。` : "系统里还没有这台设备的状态。";
       }
