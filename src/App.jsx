@@ -3,7 +3,7 @@ import { local as localStorage, sessionStore as sessionStorage } from "./browser
 import { changedFields, mergeInbox } from "./cloudState.js";
 import LegacyRecords from "./LegacyRecords.jsx";
 import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
-import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
+import { accountScope, localCompanionData, removeCompanionRecords, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
 import { requestChat } from "./chatRequest.js";
 import { companionFor } from "../shared/companions.js";
 import { chatMessages } from "../shared/conversation.js";
@@ -370,7 +370,7 @@ export function App() {
   const [restoredProfile, setRestoredProfile] = useState(null);
   const [needsSetup, setNeedsSetup] = useState(false);
   const storedSession = useRef(session);
-  const [resetGeneration, setResetGeneration] = useState(null);
+  const [resetCount, setResetCount] = useState(0);
   const [volatile, setVolatile] = useState(false);
   useEffect(() => {
     const warn = () => setVolatile(true);
@@ -441,7 +441,7 @@ export function App() {
   const scope = accountScope(session?.userId);
   return <>
     {volatile && <div className="sync-warning" role="alert">浏览器存储不可用，请在离开前导出本机记录。</div>}
-    <AccountApp key={JSON.stringify([scope, resetGeneration])} onReset={setResetGeneration} scope={scope} initialActivation={session}
+    <AccountApp key={JSON.stringify([scope, resetCount])} onReset={() => setResetCount(count => count + 1)} scope={scope} initialActivation={session}
     initialProfile={restoredProfile} needsSetup={needsSetup} activationStatus={activationStatus} onAccountChange={changeAccount} /></>;
 }
 
@@ -869,12 +869,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
           // from a stale local copy, even if this tab first opened offline.
-          localStorage.removeItem(conflictKey);
-          const fields = ["messages", "activities", "preferences", "livingGame", "modelTone", "appearance"];
-          for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
-          for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
-          localStorage.setItem(generationKey, JSON.stringify(generation.current));
-          onReset(generation.current);
+          resetLocalRecords(generation.current);
           return;
         }
         sessionValid = true;
@@ -1169,7 +1164,6 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
   function handleLivingOption(optionIndex) {
     const outcome = applyMissionMove(activeLivingMission, livingSelection, optionIndex);
     setLivingSelection(outcome.selection);
-
     if (outcome.completed) {
       setLivingFeedback("他把这件小事认真收好，像收藏一段只属于你们的日常。");
       const choices = outcome.selection.map((index) => activeLivingMission.options[index]).filter(Boolean);
@@ -1555,27 +1549,18 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
       }
       clearedGeneration = (await response.json()).generation;
     }
-    const keep = new Set([
-      legacyKeys.messages,
-      legacyKeys.memories,
-      storageKeys.anonymousId,
-      storageKeys.freeMessagesSent,
-      storageKeys.activation,
-      storageKeys.userProfile,
-      storageKeys.privacyAccepted,
-      storageKeys.usageStartedAt,
-      storageKeys.usageReminderAt,
-    ]);
-    Object.values(storageKeys).forEach((key) => {
-      if (!keep.has(key)) localStorage.removeItem(key);
-    });
-    localCompanionData(scope, true);
-    if (clearedGeneration) {
-      writeLocal(generationKey, clearedGeneration);
-      onReset(clearedGeneration);
-      return;
+    resetLocalRecords(clearedGeneration);
+  }
+
+  function resetLocalRecords(nextGeneration) {
+    const persisted = removeCompanionRecords(scope, { retainProfile: true });
+    sessionStorage.removeItem(selectedKey);
+    if (nextGeneration) {
+      // If any removal failed, retry it on the next page load. The in-page
+      // marker still prevents a remount loop.
+      localStorage.setItem(generationKey, JSON.stringify(nextGeneration), { inMemoryOnly: !persisted });
     }
-    window.location.reload();
+    onReset();
   }
 
   async function deleteAccount() {
@@ -1599,7 +1584,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         return;
       }
     }
-    localCompanionData(scope, true);
+    removeCompanionRecords(scope);
     for (const key of Object.values(storageKeys)) {
       if (![legacyKeys.messages, legacyKeys.memories, legacyKeys.anonymousId, legacyKeys.freeMessagesSent].includes(key)) {
         localStorage.removeItem(key);

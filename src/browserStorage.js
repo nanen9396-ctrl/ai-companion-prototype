@@ -7,7 +7,11 @@ function safeStore(name) {
       try { return window[name].getItem(key); }
       catch { return null; }
     },
-    setItem(key, value, { requirePersistence = false } = {}) {
+    setItem(key, value, { requirePersistence = false, inMemoryOnly = false } = {}) {
+      if (inMemoryOnly) {
+        temporary.set(key, String(value));
+        return;
+      }
       try {
         window[name].setItem(key, value);
         temporary.delete(key);
@@ -21,9 +25,11 @@ function safeStore(name) {
       try {
         window[name].removeItem(key);
         temporary.delete(key);
+        return true;
       } catch {
         temporary.set(key, null);
         window.dispatchEvent(new window.Event("storage-unavailable"));
+        return false;
       }
     },
     keys() {

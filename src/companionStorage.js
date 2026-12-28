@@ -28,15 +28,24 @@ export function writeLocal(key, value) {
   }
 }
 
-export function localCompanionData(scope, remove = false) {
-  const entries = {};
-  for (const key of localStorage.keys()) {
-    const start = scopedKey(scope, "");
-    if (!key.startsWith(start) || key.endsWith(":shopOrder")) continue;
-    if (remove) localStorage.removeItem(key);
-    else entries[key.slice(start.length)] = readLocal(key, null);
+function recordKeys(scope) {
+  const prefix = scopedKey(scope, "");
+  return [...localStorage.keys()].filter(key => key.startsWith(prefix) && !key.endsWith(":shopOrder"));
+}
+
+export function localCompanionData(scope) {
+  const prefix = scopedKey(scope, "");
+  return Object.fromEntries(recordKeys(scope).map(key => [key.slice(prefix.length), readLocal(key, null)]));
+}
+
+export function removeCompanionRecords(scope, { retainProfile = false } = {}) {
+  const profile = scopedKey(scope, "userProfile");
+  let persisted = true;
+  for (const key of recordKeys(scope)) {
+    if (retainProfile && key === profile) continue;
+    if (!localStorage.removeItem(key)) persisted = false;
   }
-  return entries;
+  return persisted;
 }
 
 const unchanged = value => value;

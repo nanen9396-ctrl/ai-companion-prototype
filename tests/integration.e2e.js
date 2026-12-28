@@ -419,3 +419,33 @@ test("checkout stops before redirect when order storage fails", async () => {
     await context.close();
   }
 });
+
+test("cross-device clear removes both roles and scene records but retains account and orders", async () => {
+  const { page, context } = await fixture(390);
+  const prefix = "yi.companion:v1:account:account-a:";
+  try {
+    await page.route("**/api/state", route => route.fulfill({ json: {
+      generation: "cleared-another-device",
+      state: { messages: [{ from: "him", text: "云端新记录", time: "10:00" }] },
+    } }));
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      [prefix + "nanyu:messages"]: [{ from: "him", text: "旧南屿", time: "10:00" }],
+      [prefix + "chiyan:messages"]: [{ from: "him", text: "旧迟砚", time: "10:00" }],
+      [prefix + "chiyan:bedroomLayers"]: { blanket: true, lamp: true },
+      [prefix + "chiyan:feedback"]: { old: "like" },
+      [prefix + "nanyu:shopOrder"]: { orderId: "test-order", status: "pending" },
+    });
+    await expectText(page, "云端新记录");
+    const saved = await page.evaluate(prefix => Object.fromEntries(Object.entries(localStorage)
+      .filter(([key]) => key.startsWith(prefix) || key === "ai-companion.activation")), prefix);
+    assert.ok(!saved[prefix + "nanyu:messages"]?.includes("旧南屿"));
+    assert.ok(!saved[prefix + "chiyan:messages"]?.includes("旧迟砚"));
+    assert.ok(!saved[prefix + "chiyan:bedroomLayers"]?.includes("true"));
+    assert.ok(!saved[prefix + "chiyan:feedback"]?.includes("old"));
+    assert.match(saved[prefix + "nanyu:shopOrder"], /test-order/);
+    assert.match(saved["ai-companion.activation"], /fixture-session-a/);
+  } finally {
+    await context.close();
+  }
+});
