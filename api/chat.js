@@ -606,6 +606,9 @@ export default async function handler(req, res) {
     }));
   } catch (error) {
     output?.stop();
+    if (turn && ["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED"].includes(error.code) && !usage) {
+      await turn.release().catch(() => console.error("Could not release rejected turn"));
+    }
     if (turn && usage && !deviceStarted) await turn.retry(usage).catch(() => {});
     if (res.headersSent) return res.end();
     if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));

@@ -26,6 +26,12 @@ export async function claimTurn(req, userId, character, turnId, text) {
   }
   return {
     usage: claim.usage,
+    async release() {
+      if (!hasSupabase()) return localTurns.delete(key);
+      await supabaseRequest("chat_turns?turn_key=eq." + key, {
+        method: "DELETE", prefer: "return=minimal",
+      });
+    },
     async retry(usage) {
       if (!hasSupabase()) {
         localTurns.set(key, { usage });

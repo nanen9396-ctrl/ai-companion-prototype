@@ -42,7 +42,8 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
     }
     if (pathname.endsWith("/chat_turns")) {
       const key = new URL(url).searchParams.get("turn_key").slice(3);
-      turns.set(key, { usage: JSON.parse(options.body).retry_usage });
+      if (options.method === "DELETE") turns.delete(key);
+      else turns.set(key, { usage: JSON.parse(options.body).retry_usage });
       return Response.json({});
     }
     if (pathname.endsWith("/consume_api_usage")) {
@@ -57,7 +58,7 @@ function offline(t, model, { productGate, weather, exhausted = false } = {}) {
     }
     return Response.json(pathname.endsWith("/users") ? [{ id: "test" }] : []);
   });
-  return { scopes, products, attempts, deviceWrites };
+  return { scopes, products, attempts, deviceWrites, turns };
 }
 
 async function chat(body = message("你好"), signedIn = false) {
@@ -216,8 +217,11 @@ test("weather lookup and observation share a timeout and skip summarization on a
 });
 
 test("an exhausted trial still blocks the initial request", async (t) => {
-  const { attempts } = offline(t, () => completion("unexpected"), { exhausted: true });
-  const result = await chat();
+  const { attempts, turns } = offline(t, () => completion("unexpected"), { exhausted: true });
+  const request = { ...message("你好"), turnId: crypto.randomUUID() };
+  const result = await chat(request);
+  assert.equal(turns.size, 0);
+  assert.equal((await chat(request)).status, 403);
   assert.equal(result.status, 403);
   assert.equal(result.body.code, "ANONYMOUS_LIMIT_REACHED");
   assert.equal(attempts.length, 0);

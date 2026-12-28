@@ -6,7 +6,7 @@ create table if not exists public.chat_turns (
 );
 alter table public.chat_turns enable row level security;
 revoke all on public.chat_turns from public, anon, authenticated;
-grant select, insert, update on public.chat_turns to service_role;
+grant select, insert, update, delete on public.chat_turns to service_role;
 drop policy if exists service_turns on public.chat_turns;
 create policy service_turns on public.chat_turns to service_role using (true) with check (true);
 
