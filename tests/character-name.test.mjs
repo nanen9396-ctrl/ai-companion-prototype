@@ -9,7 +9,7 @@ const userFacingFiles = [
   "../miniprogram/pages/home/index.js",
   "../miniprogram/pages/me/index.wxml",
   "../miniprogram/pages/record/index.js",
-  "../.env.example",
+  "./fixtures/companion.env",
 ];
 
 test("the companion is consistently named Nan Yu in every client and prompt default", async () => {
