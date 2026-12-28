@@ -183,7 +183,7 @@ test("invalid JSON and empty completions are not successful replies", async (t) 
 
 test("only an explicit device command changes the stored state", async t => {
   const { attempts, deviceWrites } = offline(t, () => completion("我在。"));
-  for (const text of ["如果要打开客厅灯呢？", "不要打开客厅灯", "我昨晚说打开客厅灯", "它开一下"]) {
+  for (const text of ["如果要打开客厅灯呢？", "不要打开客厅灯", "我昨晚说打开客厅灯", "它开一下", "不要把客厅灯关掉", "客厅灯关掉吗？"]) {
     await chat({ messages: [message("客厅灯状态").messages[0], { role: "assistant", content: "系统记录为关闭。" }, message(text).messages[0]] }, true);
   }
   assert.deepEqual(deviceWrites, []);
@@ -192,6 +192,8 @@ test("only an explicit device command changes the stored state", async t => {
   assert.equal(result.body.reply, "客厅灯已打开。");
   assert.equal(result.body.devices[0].status, "on");
   assert.deepEqual(deviceWrites, ["on"]);
+  await chat(message("请把客厅灯关掉"), true);
+  assert.deepEqual(deviceWrites, ["on", "off"]);
 });
 
 test("an omitted device name resolves to a read-only lookup", async t => {

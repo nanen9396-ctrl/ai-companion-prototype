@@ -340,14 +340,15 @@ function explicitDeviceCommand(text, devices) {
   const command = text.trim().replace(/^(?:请帮我|帮我|请|麻烦)(?:把)?/, "").replace(/^把/, "").replace(/[。！!]+$/, "");
   const temperature = command.match(/^([^，。！？；：“”「」,!?]+?)(?:调到|设为|设置到)(\d{2})度(?:吧)?$/);
   const turn = command.match(/^(打开|开启|关掉|关上|关闭|开|关)([^，。！？；：“”「」,!?]+)$/);
-  const target = temperature?.[1] || turn?.[2];
+  const trailing = command.match(/^([^，。！？；：“”「」,!?]+?)(打开|开启|关掉|关上|关闭)(?:吧)?$/);
+  const target = temperature?.[1] || turn?.[2] || trailing?.[1];
   if (!target) return null;
   const device = deviceFor(target, devices);
   const label = device && `${device.device_name} ${device.device_type || ""}`;
   if (!label || /门锁|燃气|摄像头|加热器|插座|lock|gas|camera|heater|plug/i.test(label)) return null;
   if (temperature && (!/空调|air.condition/i.test(label) || Number(temperature[2]) < 16 || Number(temperature[2]) > 30)) return null;
   if (!temperature && !/灯|空调|窗帘|音箱|light|air.condition|curtain|speaker/i.test(label)) return null;
-  return { device, action: temperature ? `set_temperature:${temperature[2]}` : turn[1].startsWith("关") ? "turn_off" : "turn_on" };
+  return { device, action: temperature ? `set_temperature:${temperature[2]}` : (turn?.[1] || trailing[2]).startsWith("关") ? "turn_off" : "turn_on" };
 }
 
 function referencedDevice(text, devices) {
