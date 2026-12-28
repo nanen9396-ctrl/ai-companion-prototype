@@ -330,17 +330,26 @@ function applyDeviceControlToList(devices, deviceName, action) {
 }
 
 const outdoorWeather = /天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
+const climateAppliance = /空调|加热器/;
+
+function ambientTemperature(clause) {
+  const index = clause.indexOf("温度");
+  if (index < 0) return false;
+  // Only the subject before 温度 determines whether this is an appliance setting.
+  const subject = clause.slice(0, index);
+  return !climateAppliance.test(subject) && !/调到|调成|调至|设定|设置|设为|调高|调低/.test(subject);
+}
+
 function weatherQuery(text) {
-  // Keep standalone city prefixes, but exclude appliance settings from city extraction.
-  const appliance = /空调|加热器/;
-  const query = !appliance.test(text) ? text : text.split(/[，,；;。！？!?]/)
-    .filter(part => !appliance.test(part) || outdoorWeather.test(part))
+  const hasAppliance = climateAppliance.test(text);
+  const query = !hasAppliance ? text : text.split(/[，,；;。！？!?]/)
+    .filter(part => !climateAppliance.test(part) || outdoorWeather.test(part) || ambientTemperature(part))
     .join("，");
   if (outdoorWeather.test(query)) return query;
 
   const question = questionClause(text);
-  if (!question.includes("温度") || appliance.test(question)) return "";
-  if (appliance.test(text) && /调到|调成|调至|设定|设置|设为|调高|调低|合适|适宜/.test(question)) return "";
+  if (!ambientTemperature(question)) return "";
+  if (hasAppliance && /^(?:什么|多少|哪个|这个)?温度.*(?:合适|适宜|调到|设为)/.test(question)) return "";
   return query;
 }
 
@@ -403,7 +412,7 @@ function referencedDevice(text, devices) {
 function inferWeatherLocation(text, profile) {
   const normalized = text.trim()
     .replace(/^(?:今天|明天|后天|现在)/, "")
-    .replace(/[，,\s]*(?:(?:今天|明天|后天|现在|实时)的?|的)?(?=天气|气温|温度|下雨|降雨|风速)/, "");
+    .replace(/[，,\s]*(?:(?:今天|明天|后天|现在|当前|实时)的?|的)?(?=天气|气温|温度|下雨|降雨|风速)/, "");
   const explicit = normalized.match(/(?:查一下|查询|看看|告诉我)?([\u4e00-\u9fa5A-Za-z]{2,20}?)(?:今天|现在|实时|明天|后天)?(?:天气|气温|温度|下雨|降雨|风速)/)?.[1];
   if (explicit && !/今天|现在|实时|明天|后天|这边|这里|当地|天气|气温|温度/.test(explicit)) return explicit;
   return profile?.location || "";

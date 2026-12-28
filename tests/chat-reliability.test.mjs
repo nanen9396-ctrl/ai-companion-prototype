@@ -223,6 +223,8 @@ test("tomorrow follows the last weather city and uses the provider forecast", as
       }] });
     },
   });
+  const forecast = await chat(message("上海温度太高想开空调，明天天气怎么样？"));
+  assert.match(forecast.body.reply, /上海.*01-04.*小雨/);
   const both = await chat(message("上海明天和后天的天气"));
   for (const query of ["上海，明天和后天的天气", "上海, 明天和后天的天气"]) {
     assert.equal((await chat(message(query))).body.reply, both.body.reply);
@@ -434,6 +436,9 @@ test("weather advice mentioning an appliance uses observations and never acts", 
     "空调关了，上海温度多少？",
     "空调温度刚调低，上海温度多少？",
     "上海温度多少，帮我查一下？",
+    "空调开着，上海现在的温度跑步合适吗？",
+    "空调开着，上海当前温度适宜跑步吗？",
+    "上海温度适合开空调吗？",
   ]) {
     const result = await chat(message(query), true);
     assert.match(result.body.reply, /上海.*晴.*28°C/);
