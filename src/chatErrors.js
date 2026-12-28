@@ -1,5 +1,5 @@
 export function chatErrorMessage(error, isOnline = typeof navigator === "undefined" || navigator.onLine) {
-  if (["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED"].includes(error?.code)) {
+  if (["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED", "TURN_ACCEPTED", "TURN_EXPIRED", "TURN_RECOVERED"].includes(error?.code)) {
     return error.message;
   }
   if (!isOnline || error?.name === "TypeError" || /failed to fetch|network/i.test(String(error?.message))) {

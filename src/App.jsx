@@ -1,7 +1,9 @@
+import { homePortrait } from "./sceneManifest.js";
+import { local as localStorage, sessionStore as sessionStorage } from "./browserStorage.js";
 import { changedFields, mergeInbox } from "./cloudState.js";
 import LegacyRecords from "./LegacyRecords.jsx";
 import { CompanionFeatures, MemoryProposal, Ritual, recallPreference } from "./CompanionFeatures.jsx";
-import { accountScope, localCompanionData, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
+import { accountScope, localCompanionData, removeCompanionRecords, readLocal, scopedKey, useRoleValue, writeLocal } from "./companionStorage.js";
 import { requestChat } from "./chatRequest.js";
 import { companionFor } from "../shared/companions.js";
 import { chatMessages } from "../shared/conversation.js";
@@ -77,6 +79,7 @@ import {
   reconcileOwnedShopItems,
   renamePlant,
   toggleOwnedShopItem,
+  placedItems,
 } from "./livingGame.js";
 
 const nanyuName = productConfig.companionName;
@@ -178,16 +181,8 @@ const appearanceOptions = [
   { key: "guard", label: "守护状态", note: "冷静 · 安全感", src: "/assets/model-noble-guard.png" },
 ];
 
-const homeSceneAssets = Object.fromEntries(
-  ["morning", "day", "dusk", "night"].map((phase) => [phase, `/assets/home-scene-${phase}.png`]),
-);
-
-const homeCharacterAssets = Object.fromEntries(
-  ["calm", "warm", "concern", "guard", "butler"].map((state) => [state, `/assets/home-character-${state}.png`]),
-);
-
 const quickActions = [
-  { key: "voice", label: "想听你的声音", text: "想听你的声音", type: "message", icon: Phone },
+  { key: "voice", label: "想听你的声音", type: "voice", icon: Phone },
   { key: "hug", label: "抱抱我", memory: "我抱了抱你", type: "action", icon: Heart },
   { key: "hand", label: "牵牵手", memory: "我牵了牵你的手", type: "action", icon: Heart },
   { key: "pat", label: "摸摸头", memory: "我摸了摸你的头", type: "action", icon: Smile },
@@ -341,22 +336,39 @@ function ChibiFigure({ mood = "hug", label = "Q 版动作" }) {
 }
 
 const chiyanOutfits = [
-  { key: "linen", label: "浅色西装", note: "高领衫", src: "/assets/model-listening.png" },
-  { key: "vest", label: "叠穿马甲", note: "灰色马甲", src: "/assets/model-concern.png" },
-  { key: "warm", label: "温柔近景", note: "暖色", src: "/assets/model-warm.png" },
+  { key: "linen", label: "浅色西装", note: "高领衫", src: "/assets/model-listening.webp" },
+  { key: "vest", label: "叠穿马甲", note: "灰色马甲", src: "/assets/model-concern.webp" },
+  { key: "warm", label: "温柔近景", note: "暖色", src: "/assets/model-warm.webp" },
 ];
 const initialLook = id => id === "chiyan" ? "linen" : "butler";
 const keepRecentMessages = messages => messages.filter(message => message.text.trim() || message.boundary).slice(-80);
 const baseAccountKeys = ["userProfile", "notifications", "notifiedTasks", "livingGame", "tasks"];
 
+function timedFetch(path, options) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  controller.signal.addEventListener("abort", () => clearTimeout(timeout));
+  return fetch(path, { ...options, signal: controller.signal });
+}
+
 export function App() {
-  const [session, setSession] = useState(() => readLocal(legacyKeys.activation, null));
+  const [session, setSession] = useState(() => {
+    const cached = readLocal(legacyKeys.activation, null);
+    return typeof cached?.sessionToken === "string" && cached.sessionToken.trim() ? cached : null;
+  });
   const [verified, setVerified] = useState(() => !session?.sessionToken);
   const [sessionProblem, setSessionProblem] = useState("");
   const [activationStatus, setActivationStatus] = useState("");
   const [restoredProfile, setRestoredProfile] = useState(null);
   const [needsSetup, setNeedsSetup] = useState(false);
   const storedSession = useRef(session);
+  const [resetCount, setResetCount] = useState(0);
+  const [volatile, setVolatile] = useState(false);
+  useEffect(() => {
+    const warn = () => setVolatile(true);
+    window.addEventListener("storage-unavailable", warn);
+    return () => window.removeEventListener("storage-unavailable", warn);
+  }, []);
 
   useEffect(() => {
     if (!storedSession.current?.sessionToken || verified) return;
@@ -365,7 +377,7 @@ export function App() {
       try {
         const original = storedSession.current;
         const headers = { Authorization: `Bearer ${original.sessionToken}` };
-        const result = await fetch("/api/session", { headers });
+        const result = await timedFetch("/api/session", { headers });
         if (cancelled) return;
         if (result.status === 401) {
           localStorage.removeItem(legacyKeys.activation);
@@ -414,16 +426,18 @@ export function App() {
     setVerified(true);
   }
 
-  if (!verified) return <main className="app-shell">
-    <p role="status">{sessionProblem || "正在验证账号…"}</p>
+  if (!verified) return <main className="app-shell session-shell">
+    <div className="session-card"><strong>乙 · AI 陪伴</strong><p role="status">{sessionProblem || "正在验证账号…"}</p>
     {sessionProblem && <button type="button" onClick={() => window.location.reload()}>重试</button>}
-  </main>;
+    </div></main>;
   const scope = accountScope(session?.userId);
-  return <AccountApp key={scope} scope={scope} initialActivation={session}
-    initialProfile={restoredProfile} needsSetup={needsSetup} activationStatus={activationStatus} onAccountChange={changeAccount} />;
+  return <>
+    {volatile && <div className="sync-warning" role="alert">浏览器存储不可用，请在离开前导出本机记录。</div>}
+    <AccountApp key={JSON.stringify([scope, resetCount])} onReset={() => setResetCount(count => count + 1)} scope={scope} initialActivation={session}
+    initialProfile={restoredProfile} needsSetup={needsSetup} activationStatus={activationStatus} onAccountChange={changeAccount} /></>;
 }
 
-function AccountApp({ scope, initialActivation, initialProfile, needsSetup, activationStatus, onAccountChange }) {
+function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSetup, activationStatus, onAccountChange }) {
   const storageKeys = useMemo(() => ({
     ...legacyKeys,
     ...Object.fromEntries(baseAccountKeys.map(name => [name, scopedKey(scope, name)])),
@@ -443,10 +457,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const feedbackKey = roleKey("feedback");
   const isNanyu = character.id === "nanyu";
   const companionName = isNanyu ? nanyuName : character.name;
-  const portrait = character.portrait;
+  const avatar = character.portrait;
   const pending = useRef(null);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
+  const [sendingText, setSendingText] = useState("");
   const [retry, setRetry] = useState(null);
   const [draft, setDraft] = useState("");
   const [progressReply, setProgressReply] = useState("");
@@ -481,7 +496,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     return <div className="companion-feedback" role="group" aria-label="评价此条回复">
       {Object.entries(feedbackChoices).map(([choice, label]) => <button key={choice} type="button"
         aria-pressed={feedback[message.turnId] === choice} onClick={() => {
-          try { setFeedback(rateReply(localStorage, feedbackKey, message.turnId, choice)); }
+          try {
+            const next = rateReply(localStorage, feedbackKey, message.turnId, feedback[message.turnId] === choice ? null : choice);
+            setFeedback(next);
+            setNotice(next[message.turnId] ? "已记录 · " + label : "已撤销反馈");
+          }
           catch { setNotice("反馈暂未保存。"); }
         }}>{label}</button>)}
     </div>;
@@ -577,6 +596,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       completedIds: Array.isArray(stored.completedIds) ? stored.completedIds.slice(0, 48) : [],
       keepsakes: Array.isArray(stored.keepsakes) ? stored.keepsakes.slice(0, 36) : [],
       giftedIds: Array.isArray(stored.giftedIds) ? stored.giftedIds.slice(0, 24) : [],
+      placedIds: stored.placedIds,
       decorId: typeof stored.decorId === "string" ? stored.decorId : "",
       outfitId: typeof stored.outfitId === "string" ? stored.outfitId : "home",
       giftId: typeof stored.giftId === "string" ? stored.giftId : "",
@@ -603,6 +623,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const [privacyChecks, setPrivacyChecks] = useState({ ai: false, data: false });
   const [showUsageReminder, setShowUsageReminder] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
+  const [restoreError, setRestoreError] = useState(false);
   const [restoring, setRestoring] = useState(Boolean(initialActivation?.sessionToken));
   const [reportDraft, setReportDraft] = useState("");
   const [dataMessage, setDataMessage] = useState("");
@@ -649,8 +670,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const homeCharacter = resolveHomeCharacter(appearanceState.key, modelState.tone);
 
   useEffect(() => subscribePwaInstall(setPwaInstallState), []);
-  const homeCharacterSrc = isNanyu ? homeCharacterAssets[homeCharacter] || homeCharacterAssets.calm : appearanceState.src;
-  const homeSceneSrc = homeSceneAssets[scene === "auto" ? homeTimePhase : scene] || homeSceneAssets.night;
+  const phase = ["day", "night", "morning", "dusk"].includes(scene) ? scene : homeTimePhase;
+  const portrait = homePortrait(character.id, appearanceState.key, modelState.tone, phase, homePortraitResponding);
+  const [previousScene, setPreviousScene] = useRoleValue(scope, character.id, "previousScene", () => null);
+  function changeScene(next) {
+    setPreviousScene(scene);
+    setScene(next);
+  }
   const taskTime = splitTaskTime(newTaskTime);
   const allLivingMissions = useMemo(
     () => mergeCatalogMissions(livingMissions, catalogMissions),
@@ -676,7 +702,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   useEffect(() => {
     const updateTimePhase = () => setHomeTimePhase(getHomeTimePhase());
-    const timer = window.setInterval(updateTimePhase, 60_000);
+    const timer = window.setInterval(() => !document.hidden && updateTimePhase(), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -716,7 +742,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     if (paymentOrder.kind === "shop" && (!isActivated || paymentOrder.characterId !== character.id || paymentOrder.owner !== scope)) return;
     const returnedFromAlipay = new URLSearchParams(window.location.search).get("payment") === "return";
     checkPendingPayment(paymentOrder, !returnedFromAlipay);
-    const timer = window.setInterval(() => checkPendingPayment(paymentOrder, true), 4_000);
+    const timer = window.setInterval(() => !document.hidden && checkPendingPayment(paymentOrder, true), 4_000);
     return () => window.clearInterval(timer);
   }, [paymentOrder?.orderId, isActivated, character.id, scope]);
 
@@ -780,17 +806,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       let sessionValid = false;
       try {
         const authHeaders = () => ({ Authorization: `Bearer ${token}` });
-        const sessionResponse = await fetch("/api/session", { headers: authHeaders() });
-        const sessionData = await sessionResponse.json().catch(() => ({}));
-        if (!sessionResponse.ok) {
-          if (sessionResponse.status === 401) {
-            if (!cancelled) {
-              onAccountChange(null);
-            }
-            return;
-          }
-          throw new Error(sessionData.error || "会话校验失败");
-        }
+        const sessionData = activation.restoredSessions && initialActivation.sessionToken === token
+          ? { ...activation, sessions: activation.restoredSessions }
+          : await timedFetch("/api/session", { headers: authHeaders() }).then(async response => {
+              if (!response.ok) throw new Error("会话校验失败");
+              return response.json();
+            });
+        if (cancelled) return;
         if (sessionData.userId !== initialActivation.userId) {
           if (!cancelled) onAccountChange(null);
           return;
@@ -809,7 +831,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (!cancelled) setAccountSessions(sessionData.sessions || []);
 
         if (Date.parse(sessionData.sessionExpiresAt) - Date.now() < 7 * 24 * 60 * 60 * 1000) {
-          const renewalResponse = await fetch("/api/session", { method: "PATCH", headers: authHeaders() });
+          const renewalResponse = await timedFetch("/api/session", { method: "PATCH", headers: authHeaders() });
           const renewal = await renewalResponse.json().catch(() => ({}));
           if (renewalResponse.ok && renewal.sessionToken) {
             token = renewal.sessionToken;
@@ -823,14 +845,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           }
         }
 
-        const profileResponse = await fetch("/api/account", { headers: authHeaders() });
-        if (!profileResponse.ok) throw new Error("个人资料读取失败");
-        const account = await profileResponse.json();
-        if (!cancelled && account.profile) {
-          setUserProfile(account.profile);
-          setProfileDraft(account.profile);
-        }
-        const stateResponse = await fetch("/api/state", { headers: authHeaders() });
+        void timedFetch("/api/account", { headers: authHeaders() })
+          .then(response => response.ok ? response.json() : null)
+          .then(account => {
+            if (cancelled || !account?.profile) return;
+            setUserProfile(account.profile);
+            setProfileDraft(account.profile);
+          }).catch(() => {});
+        const stateResponse = await timedFetch("/api/state", { headers: authHeaders() });
         const data = await stateResponse.json();
         if (!stateResponse.ok) throw new Error(data.error || "云端记录读取失败");
         if (cancelled) return;
@@ -842,12 +864,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (generation.current && readLocal(generationKey, null) !== generation.current) {
           // A different device cleared the synchronized state. Never seed it
           // from a stale local copy, even if this tab first opened offline.
-          localStorage.removeItem(conflictKey);
-          const fields = ["messages", "activities", "preferences", "livingGame", "modelTone", "appearance"];
-          for (const field of fields) localStorage.removeItem(scopedKey(scope, "nanyu:" + field));
-          for (const field of ["notifications", "notifiedTasks", "tasks"]) localStorage.removeItem(storageKeys[field]);
-          localStorage.setItem(generationKey, JSON.stringify(generation.current));
-          window.location.reload();
+          resetLocalRecords(generation.current);
           return;
         }
         sessionValid = true;
@@ -871,8 +888,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         if (state.modelTone) setPrimaryModelTone(state.modelTone);
         if (state.appearance) setPrimaryAppearance(state.appearance);
 
-      } catch (error) {
-        console.error(error);
+      } catch {
+        if (!cancelled) setRestoreError(true);
       } finally {
         if (!cancelled) {
           setRestoring(false);
@@ -1097,9 +1114,9 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     void loadLivingMissions(roomId, requestId);
   }
 
-  function openLivingMission(missionId) {
+  function openLivingMission(missionId, savedSelection = []) {
     setLivingGame((current) => ({ ...current, activeMissionId: missionId }));
-    setLivingSelection([]);
+    setLivingSelection(savedSelection);
     setLivingFeedback("");
     setLivingMissionOpen(true);
   }
@@ -1116,7 +1133,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   function previewLivingItem(item) {
     setGiftPreview(item);
     setGiftReaction("");
-    if (item.sceneRoom && item.sceneRoom !== livingGame.activeRoom) refreshLivingMissions(item.sceneRoom);
+    if (item.sceneRoom && item.sceneRoom !== livingGame.activeRoom) changeLivingRoom(item.sceneRoom);
   }
 
   function completeLivingMission(mission, outcome = {}) {
@@ -1142,14 +1159,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   function handleLivingOption(optionIndex) {
     const outcome = applyMissionMove(activeLivingMission, livingSelection, optionIndex);
     setLivingSelection(outcome.selection);
-
     if (outcome.completed) {
       setLivingFeedback("他把这件小事认真收好，像收藏一段只属于你们的日常。");
       const choices = outcome.selection.map((index) => activeLivingMission.options[index]).filter(Boolean);
       completeLivingMission(activeLivingMission, {
         memory: `${activeLivingMission.title}：我们选择了${choices.join("、")}。`,
       });
-      return;
+      return outcome;
     }
 
     setLivingFeedback(
@@ -1157,6 +1173,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         ? `很好，接下来还有 ${activeLivingMission.answer.length - outcome.selection.length} 步。`
         : "再选一样，看看今晚的默契会落在哪里。",
     );
+    return outcome;
   }
 
   function completeLivingMiniGame(outcome = {}) {
@@ -1209,6 +1226,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   function experienceGift(item) {
     setLivingGame((current) => appendLivingAction({
       ...current,
+      placedIds: item.category === "外观" ? current.placedIds
+        : [...new Set([...placedItems(current), item.id])],
       giftedIds: current.giftedIds.includes(item.id) ? current.giftedIds : [item.id, ...current.giftedIds].slice(0, 24),
       decorId: item.category === "布置" ? item.id : current.decorId,
       outfitId: item.category === "外观" ? item.id : current.outfitId,
@@ -1225,9 +1244,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     setLivingGame((current) => {
       const wasActive = item.category === "外观"
         ? current.outfitId === item.id
-        : item.category === "礼物"
-          ? current.giftId === item.id
-          : current.decorId === item.id;
+        : placedItems(current).includes(item.id);
       const next = toggleOwnedShopItem(reconcileOwnedShopItems(current, ownedIds), item);
       if (next === current) return current;
       const detail = wasActive
@@ -1528,23 +1545,18 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       }
       clearedGeneration = (await response.json()).generation;
     }
-    const keep = new Set([
-      legacyKeys.messages,
-      legacyKeys.memories,
-      storageKeys.anonymousId,
-      storageKeys.freeMessagesSent,
-      storageKeys.activation,
-      storageKeys.userProfile,
-      storageKeys.privacyAccepted,
-      storageKeys.usageStartedAt,
-      storageKeys.usageReminderAt,
-    ]);
-    Object.values(storageKeys).forEach((key) => {
-      if (!keep.has(key)) localStorage.removeItem(key);
-    });
-    localCompanionData(scope, true);
-    if (clearedGeneration) writeLocal(generationKey, clearedGeneration);
-    window.location.reload();
+    resetLocalRecords(clearedGeneration);
+  }
+
+  function resetLocalRecords(nextGeneration) {
+    const persisted = removeCompanionRecords(scope, { retainProfile: true });
+    sessionStorage.removeItem(selectedKey);
+    if (nextGeneration) {
+      // If any removal failed, retry it on the next page load. The in-page
+      // marker still prevents a remount loop.
+      localStorage.setItem(generationKey, JSON.stringify(nextGeneration), { inMemoryOnly: !persisted });
+    }
+    onReset();
   }
 
   async function deleteAccount() {
@@ -1568,7 +1580,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         return;
       }
     }
-    localCompanionData(scope, true);
+    removeCompanionRecords(scope);
     for (const key of Object.values(storageKeys)) {
       if (![legacyKeys.messages, legacyKeys.memories, legacyKeys.anonymousId, legacyKeys.freeMessagesSent].includes(key)) {
         localStorage.removeItem(key);
@@ -1634,7 +1646,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         kind: "activation",
         status: "pending",
       };
-      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder), { requirePersistence: true });
       setPaymentOrder(nextOrder);
       setPurchaseStatus(`正在前往支付宝，请在收银台确认金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1666,11 +1678,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         kind: "shop",
         status: "pending",
       };
-      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder), { requirePersistence: true });
       setPaymentOrder(nextOrder);
       setShopPurchaseStatus(`正在前往支付宝，请确认「${item.name}」金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
     } catch (error) {
+      if (paymentContext.current !== paymentKey) return;
+      setGiftPreview(null);
       setShopPurchaseStatus(error.message || "支付宝通道暂时不可用，请稍后再试。");
       setShopPurchasingId("");
     }
@@ -1695,6 +1709,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       if (!stillCurrent()) return false;
       if (!response.ok) throw new Error(data.error || "订单查询失败");
       if (data.status === "closed" || data.status === "refunded") {
+        if (shop) setGiftPreview(null);
         localStorage.removeItem(paymentKey);
         setPaymentOrder(null);
         setShopPurchasingId("");
@@ -1877,13 +1892,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
     const controller = new AbortController();
     pending.current = controller;
+    setSendingText(text);
     setProposal(null);
     setNotice("");
     setRetry(null);
-    const turnId = replacingTurn || crypto.randomUUID();
+    const turnId = replacingTurn || `${Date.now()}.${crypto.randomUUID()}`;
     const outgoing = { turnId, from: "me", text, time: nowLabel(), unconfirmed: true };
     setModelTone(inferModelTone(text, mood));
-    if (!replacingTurn) setMessages(current => [...current, outgoing]);
+
     setDraft("");
     setShowTools(false);
     setShowEmoji(false);
@@ -1892,6 +1908,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
     try {
       const data = await requestChat({
+        turnId,
         messages: chatMessages(messages, text),
         characterId: character.id,
         memory: recallPreference(memoryKey, text),
@@ -1905,10 +1922,10 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         onProgress: setProgressReply,
       });
       if (Array.isArray(data.devices)) setDevices(data.devices);
-      else if (isActivated) void fetchDevices();
+
       setModelTone(inferModelTone(data.reply, mood));
       setMessages(current => [
-        ...current.map(message => message.turnId === turnId ? { ...message, unconfirmed: Boolean(data.safety) } : message),
+        ...current, { ...outgoing, unconfirmed: Boolean(data.safety) },
         { turnId, from: "him", text: data.reply, time: nowLabel(), unconfirmed: Boolean(data.safety), safety: Boolean(data.safety) },
       ]);
       if (data.fixture === true && Number.isFinite(data.remaining) && Number.isFinite(data.limit)) {
@@ -1926,9 +1943,15 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
     } catch (error) {
       setNotice(chatErrorMessage(error));
       if (error.code === "ANONYMOUS_LIMIT_REACHED") setFreeMessagesSent(10);
-      else setRetry({ text, turnId });
+      else if (error.code === "TURN_RECOVERED") {
+        if (!isActivated && Number.isFinite(error.anonymousRemaining)) {
+          setFreeMessagesSent(Math.max(0, 10 - error.anonymousRemaining));
+        }
+        if (isActivated && error.deviceOutcome !== "none") void fetchDevices().catch(() => {});
+      } else if (error.code !== "TURN_EXPIRED") setRetry({ text, turnId });
     } finally {
       pending.current = null;
+      setSendingText("");
       setProgressReply("");
       setIsReplying(false);
     }
@@ -1948,6 +1971,11 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   async function handleQuickAction(action) {
     setShowTools(false);
+    if (action.type === "voice") {
+      setShowTools(false);
+      setNotice("语音点播暂未接入。");
+      return;
+    }
     if (action.type === "message") {
       await sendMessage(action.text);
       return;
@@ -1981,6 +2009,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
   return (
     <main className="app-shell">
+      {restoreError && <aside className="sync-warning" role="alert">云端记录加载失败，保留本机记录。<button onClick={() => window.location.reload()}>重试</button></aside>}
       {conflictCopy && <aside className="sync-warning" role="alert">
         另一设备已更新记录，本机改动未上传。请导出副本后刷新核对。
         <button type="button" onClick={() => {
@@ -2002,7 +2031,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
-            <img src={portrait} alt={`${companionName} 头像`} />
+            <img loading="lazy" src={avatar} alt={`${companionName} 头像`} />
             <span className="presence-dot" aria-label="在线" />
           </div>
 
@@ -2040,38 +2069,48 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
             <label>换装 <select aria-label="换装" value={appearanceState.key} onChange={event => setAppearance(event.target.value)}>
               {outfits.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
             </select></label>
-            <label>场景 <select aria-label="场景" value={scene} onChange={event => setScene(event.target.value)}>
+            <label>场景 <select aria-label="场景" value={scene} onChange={event => changeScene(event.target.value)}>
               <option value="auto">随时间变化</option><option value="day">日光客厅</option><option value="night">夜色室内</option>
             </select></label>
-            <button type="button" onClick={() => { setAppearance(initialLook(character.id)); setScene("auto"); }}>恢复默认</button>
+            <button type="button" onClick={() => { setAppearance(initialLook(character.id)); changeScene("auto"); }}>恢复默认</button>
+            {previousScene && <button type="button" onClick={() => {
+              setScene(previousScene);
+              setPreviousScene(null);
+            }}>撤销场景</button>}
           </details>
           <p>{character.intro} · AI 虚构角色</p>
         </div>
         <section
-          className={`model-stage ${isNanyu ? "" : "chiyan-stage"} model-${modelState.tone} appearance-${appearanceState.key} scene-${homeTimePhase} weather-${homeWeather} ${homePortraitResponding ? "is-responding" : ""}`}
+          className={`model-stage ${isNanyu ? "" : "chiyan-stage"} model-${modelState.tone} appearance-${appearanceState.key} scene-${phase} weather-${homeWeather} ${homePortraitResponding ? "is-responding" : ""}`}
           aria-label={`${companionName}正在${modelState.label}，点击与他互动`}
           data-home-character={homeCharacter}
-          data-home-scene={homeTimePhase}
+          data-home-scene={phase}
           data-home-weather={homeWeather}
           onClick={triggerHomePortraitResponse}
           onKeyDown={handleHomePortraitKeyDown}
           role="button"
           tabIndex="0"
         >
-          <img key={homeSceneSrc} className="home-scene-background" src={homeSceneSrc} alt="" aria-hidden="true" />
-          <span className="home-weather-layer" aria-hidden="true" />
-          <span className="home-character-shadow" aria-hidden="true" />
-          <img
-            key={homeCharacterSrc}
-            className="home-scene-character"
-            src={homeCharacterSrc}
-            alt={`${companionName}：${modelState.label}`}
-          />
+          <div className={portrait.shadow ? "home-canvas seated" : "home-canvas"}>
+            <picture>
+              <source media="(min-width: 1024px)" srcSet={"/muse/backgrounds/home-bg-" + phase + "-desktop.webp"} />
+              <img className="home-scene-background" src={"/muse/backgrounds/home-bg-" + phase + "-mobile.webp"}
+                alt="" fetchPriority="high" />
+            </picture>
+            {homeWeather === "cloud" && <span className="home-weather-layer" aria-hidden="true" />}
+            {["rain", "snow"].includes(homeWeather) && <picture>
+              <source media="(min-width: 1024px)" srcSet={"/muse/fx/fx-" + homeWeather + "-desktop.webp"} />
+              <img className="weather-art" src={"/muse/fx/fx-" + homeWeather + "-mobile.webp"} alt="" />
+            </picture>}
+            {portrait.shadow && <img className="seat-shadow" src={portrait.shadow} alt="" />}
+            <img key={portrait.src} className="home-scene-character" src={portrait.src}
+              fetchPriority="high" alt={companionName + "：" + modelState.label} />
+          </div>
           <span className="home-scene-light" aria-hidden="true" />
         </section>
         <audio
           ref={homeAudioRef}
-          preload="metadata"
+          preload="none"
           onEnded={() => setHomePlaylistIndex((current) => getRandomPlaylistIndex(livingAudioTracks.length, current))}
         />
         <button
@@ -2115,6 +2154,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
                     )}
                   </div>
                 ))}
+                {(sendingText || retry) && <div className="message me"><p>{sendingText || retry.text}</p></div>}
                 {isReplying && (
                   <div className="message him typing">
                     <p role="status">{progressReply || "正在回复…"}</p>
@@ -2298,6 +2338,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         </div>
 
         <LivingGamePanel
+          characterId={character.id}
+          accountScope={scope}
           mission={activeLivingMission}
           visibleMissions={visibleLivingMissions}
           livingGame={authorizedGame}
@@ -2553,7 +2595,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
 
           <div className="profile-card">
             <div className="profile-avatar">
-              <img src={portrait} alt={`${companionName} 头像`} />
+            <img src={avatar} loading="lazy" alt={`${companionName} 头像`} />
             </div>
             <div>
               <p className="profile-kicker">一对一陪伴服务</p>
@@ -2634,7 +2676,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
                     type="button"
                     onClick={() => setAppearance(option.key)}
                   >
-                    {option.src ? <img src={option.src} alt="" /> : <span className="appearance-auto">AI</span>}
+                    {option.src ? <img loading="lazy" src={option.src} alt="" /> : <span className="appearance-auto">AI</span>}
                     <span>{option.label}</span>
                     <small>{option.note}</small>
                   </button>
@@ -2970,7 +3012,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
           <div className="alarm-backdrop" role="presentation">
             <section className="alarm-card" role="dialog" aria-modal="true" aria-label="今日安排提醒">
               <div className="alarm-figure">
-                <ChibiFigure mood="remind" label="Q 版提醒" />
+                {isNanyu && <ChibiFigure mood="remind" label="Q 版提醒" />}
               </div>
               <p>{reminderLine(activeReminder)}</p>
               <div className="alarm-actions">
@@ -2986,7 +3028,8 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
         )}
         {actionEffect && (
           <div className={`hug-layer action-${actionEffect.key}`} aria-live="polite" key={actionEffect.stamp}>
-            <ChibiFigure mood={actionEffect.key} label={`Q 版${actionEffect.label}`} />
+            <img className="action-art" src={"/muse/characters/action-" + character.id + "-" + actionEffect.key + ".webp"}
+              alt={companionName + "：" + actionEffect.label} />
             <span className="action-caption">{actionEffect.label === "陪我一会儿" ? "他安静地靠近了你。" : "收到你的心意了。"}</span>
           </div>
         )}

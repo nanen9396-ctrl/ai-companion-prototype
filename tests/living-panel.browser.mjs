@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 
-// node tests/living-panel.browser.mjs with Playwright on NODE_PATH and optional CHROMIUM_PATH.
-const { chromium } = createRequire(import.meta.url)("playwright");
+// node tests/living-panel.browser.mjs with optional CHROMIUM_PATH.
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
 let browser;
 let script;
@@ -21,14 +21,14 @@ before(async () => {
         const root = createRoot(document.querySelector("main"));
         const mission = livingMissions.find(item => item.id === "window-vase");
         window.changes = [];
-        window.draw = ({ active = true, room = "living", outfit, muted = true, open = false }) => {
+        window.draw = ({ active = true, room = "living", characterId, outfit, muted = true, open = false }) => {
           document.querySelector("main").hidden = !active;
           flushSync(() => root.render(<LivingGamePanel
-            active={active} musicMuted={muted} onToggleMusic={() => draw({ room, muted: !muted })}
-            livingGame={{ activeRoom: room, outfitId: "home", completedIds: [], giftedIds: [], keepsakes: [] }}
+            characterId={characterId} active={active} musicMuted={muted} onToggleMusic={() => draw({ room, muted: !muted })}
+            livingGame={{ plant: { lastWaterAt: "2026-12-28T16:00:00Z" }, activeRoom: room, outfitId: "home", completedIds: [], giftedIds: [], keepsakes: [] }}
             giftPreview={livingShopItems.find(item => item.id === outfit)}
             mission={mission} visibleMissions={[mission]} missionOpen={open}
-            view="mission" selection={[0]} onChangeRoom={id => { changes.push(id); draw({ room: id, muted }); }}
+            view="mission" selection={[0]} onCarePlant={() => ({ ok: true })} onChangeRoom={id => { changes.push(id); draw({ room: id, muted }); }}
           />));
         };
       `,
@@ -50,8 +50,9 @@ async function panel(t) {
   t.after(() => page.close());
   await page.route("**/*", route => {
     const path = new URL(route.request().url()).pathname;
+    if (/^\/muse\/[\w/-]+\.webp$/.test(path)) return route.fulfill({ path: "public" + path });
     if (path === "/") return route.fulfill({ contentType: "text/html", body: "<main></main>" });
-    if (/^\/assets\/[\w-]+\.png$/.test(path)) return route.fulfill({ path: "public" + path });
+    if (/^\/assets\/[\w-]+\.(png|webp)$/.test(path)) return route.fulfill({ path: "public" + path });
     if (/^\/assets\/music\/[\w-]+\.mp3$/.test(path)) return route.fulfill({ path: "public" + path });
     return route.abort();
   });
@@ -75,9 +76,9 @@ test("hidden house and outfit previews do not fetch offscreen poses", async t =>
   await page.evaluate(() => draw({ outfit: "moon-coat" }));
   await page.locator(".house-character").evaluate(img => img.decode());
   await page.waitForLoadState("networkidle");
-  assert.deepEqual(images.filter(src => src.includes("pose")), [
-    "/assets/living-pose-living.png", "/assets/living-pose-moon-living.png",
-  ]);
+  assert.ok(images.includes("/muse/room-layers/living-nanyu-living-home-sit-layer.webp"));
+  assert.ok(images.includes("/muse/props/thumbnails/thumb-moon-coat.webp"));
+  assert.ok(images.every(src => !src.includes("chiyan") && !src.includes("bedroom")));
 });
 
 test("muted room changes defer audio until playback is requested", async t => {
@@ -105,5 +106,36 @@ test("reselecting a room keeps an unfinished mission; switching still works", as
   assert.equal(await page.locator(".mission-drawer.open .living-options .selected").count(), 1);
   await page.getByRole("button", { name: "厨房", exact: true }).click();
   assert.deepEqual(await page.evaluate(() => changes), ["kitchen"]);
-  assert.equal(await page.locator(".house-character").getAttribute("src"), "/assets/living-pose-kitchen.png");
+  assert.equal(await page.locator(".house-character").getAttribute("src"), "/muse/room-layers/living-nanyu-kitchen-home-cook-layer.webp");
+});
+
+test("an untouched bedroom never loads a lamp or blanket", async t => {
+  const page = await panel(t);
+  await page.evaluate(() => draw({ room: "bedroom" }));
+  assert.equal(await page.locator(".room-canvas img[src*='placed-bedroom']").count(), 0);
+});
+
+test("both roles use aligned layers, including the V5 balcony watering sequence", async t => {
+  const page = await panel(t);
+  for (const characterId of ["nanyu", "chiyan"]) {
+    for (const room of ["living", "bedroom", "kitchen", "wardrobe", "balcony"]) {
+      await page.evaluate(options => draw(options), { characterId, room });
+      const layers = page.locator(".room-canvas img");
+      await layers.evaluateAll(images => Promise.all(images.map(image => image.decode())));
+      assert.ok(await layers.evaluateAll(images => images.every(image =>
+        image.naturalWidth === 1536 && image.naturalHeight === 1024 &&
+        image.width === images[0].width && image.height === images[0].height)));
+      assert.ok((await page.locator(".house-character").getAttribute("src")).includes(characterId + "-" + room));
+    }
+    await page.getByRole("button", { name: "给盆栽浇水" }).click();
+    const files = await page.locator(".room-canvas img").evaluateAll(images => images.map(img => img.src.split("/").pop()));
+    assert.deepEqual(files, [
+      "room-balcony-day.webp",
+      "living-" + characterId + "-balcony-home-water-shadow.webp",
+      "balcony-potted-rosemary-layer.webp",
+      "living-" + characterId + "-balcony-home-water-char-no-can.webp",
+      "balcony-watering-can-" + characterId + "-layer.webp",
+      "balcony-water-stream-" + characterId + "-layer.webp",
+    ]);
+  }
 });

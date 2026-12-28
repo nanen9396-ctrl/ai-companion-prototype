@@ -1,3 +1,4 @@
+import { local as localStorage } from "./browserStorage.js";
 import { useEffect, useState } from "react";
 import Checkin from "./Checkin.jsx";
 import VoiceDemo from "./VoiceDemo.jsx";

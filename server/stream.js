@@ -41,15 +41,32 @@ export async function readCompletion(response, progress) {
   throw new Error("Missing completion");
 }
 
-export function chatOutput(req, res, messages) {
+export function chatOutput(req, res, messages, timings = {}, started = Date.now()) {
   const streaming = req.headers?.accept?.includes("text/event-stream") && typeof res.write === "function";
   let sent = "";
+  let opened = false;
+  let timer;
+  function open() {
+    if (opened) return;
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store, no-transform");
+    opened = true;
+  }
+  function heartbeat() {
+    if (!streaming) return;
+    timer = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return stop();
+      open();
+      res.write(": keep-alive\n\n");
+    }, 4000);
+    timer.unref?.();
+    res.once?.("close", stop);
+  }
+  function stop() { clearInterval(timer); }
   function publish(reply) {
     if (!reply.startsWith(sent)) return;
-    if (!sent) {
-      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store, no-transform");
-    }
+    open();
+    if (!sent && reply) timings.first = Date.now() - started;
     for (const delta of reply.slice(sent.length).match(/[\s\S]{1,12}/gu) || []) {
       res.write("data: " + JSON.stringify({ delta }) + "\n\n");
     }
@@ -63,9 +80,10 @@ export function chatOutput(req, res, messages) {
     if ((await moderateText(prefix, "output")).allowed) publish(prefix);
   }
   function respond(payload) {
+    stop();
     if (!streaming) return res.status(200).json(payload);
     publish(payload.reply);
-    res.end("data: " + JSON.stringify({ ...payload, done: true }) + "\n\n");
+    res.end("data: " + JSON.stringify({ ...payload, done: true, timings: { ...timings, total: Date.now() - started } }) + "\n\n");
   }
-  return { respond, progress: streaming ? progress : undefined };
+  return { heartbeat, stop, respond, progress: streaming ? progress : undefined };
 }

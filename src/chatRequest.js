@@ -18,6 +18,7 @@ async function readEvents(response, signal, onProgress) {
           .map(line => line.slice(5).trimStart()).join("\n");
         if (!data) continue;
         const event = JSON.parse(data);
+        if (event.error === true) return event;
         if (event.done === true) return { ...event, reply: event.reply ?? reply };
         if (typeof event.delta !== "string" || reply.length + event.delta.length > 16000) {
           throw new SyntaxError();
@@ -71,10 +72,20 @@ export async function requestChat(payload, { headers = {}, timeoutMs = 30000, si
     signal?.removeEventListener("abort", abort);
   }
 
-  if (!response.ok) {
-    const error = new Error(`对话服务暂时不可用（HTTP ${response.status}），请稍后再试。`);
-    error.status = response.status;
+  if (!response.ok || data?.error === true) {
+    const status = response.ok ? data.status : response.status;
+    const error = new Error(`对话服务暂时不可用（HTTP ${status}），请稍后再试。`);
+    error.status = status;
     error.code = data?.code;
+    if (error.code === "TURN_ACCEPTED") error.message = "这条请求已受理，暂未确认结果。";
+    if (error.code === "TURN_EXPIRED") error.message = "这条消息的重试窗口已结束，请先核对结果。";
+    if (error.code === "TURN_RECOVERED") {
+      error.anonymousRemaining = data.anonymousRemaining;
+      error.deviceOutcome = data.deviceOutcome;
+      error.message = data.deviceOutcome === "updated" ? "已找回回执，设备更新成功。"
+        : data.deviceOutcome === "uncertain" ? "已找回回执，设备状态未确认，请在设备面板核对。"
+        : "已找回回执，此轮已完成。原回复无法从回执恢复。";
+    }
     if (["ANONYMOUS_LIMIT_REACHED", "RATE_LIMITED"].includes(error.code) && typeof data.error === "string") {
       error.message = data.error;
     }

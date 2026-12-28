@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
+import { livingMissions } from "../src/livingGame.js";
 
 const origin = process.env.YIBAN_FIXTURE_ORIGIN || "http://127.0.0.1:4188";
 let browser;
@@ -10,7 +11,7 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function fixture(width) {
+async function fixture(width, roomCatalog = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", acceptDownloads: true });
   const requests = [];
   const unexpected = [];
@@ -47,7 +48,7 @@ async function fixture(width) {
     if (url.pathname === "/api/state") {
       if (!account) return reply({}, 401);
       if (req.method() === "PUT") {
-        states.set(account, body.state);
+        states.set(account, body.changes ? { ...states.get(account), ...body.state } : body.state);
         return reply({ state: body.state });
       }
       if (req.method() === "DELETE") {
@@ -87,7 +88,10 @@ async function fixture(width) {
     if (url.pathname === "/api/devices") return reply({ devices: [{ id: "fixture-light", device_name: "合成灯", device_type: "灯", status: "off" }] });
     if (url.pathname === "/api/shop") return reply({ catalog: [], purchases: [] });
     if (url.pathname === "/api/reminders") return reply({ reminders: [], notifications: [], jobs: [] });
-    if (url.pathname === "/api/content") return reply({ items: [], missions: [] });
+    if (url.pathname === "/api/content") {
+      const ids = roomCatalog[url.searchParams.get("scene")] || [];
+      return reply({ items: livingMissions.filter(mission => ids.includes(mission.id)), missions: [] });
+    }
     unexpected.push(url.pathname);
     return reply({}, 404);
   });
@@ -131,6 +135,10 @@ for (const width of [390, 1440]) {
     const { page, requests } = f;
     try {
       await page.goto(origin);
+      await page.getByRole("button", { name: "更多对话选项" }).click();
+      await page.getByRole("button", { name: "想听你的声音" }).click();
+      await expectText(page, "语音点播暂未接入。");
+      assert.equal(requests.filter(req => req.path === "/api/chat").length, 0);
       f.setMode("sse");
       await send(page, "记住我喜欢绿茶");
       await page.getByRole("button", { name: "长期记住" }).click();
@@ -146,12 +154,15 @@ for (const width of [390, 1440]) {
       await page.getByText("换装与场景", { exact: true }).click();
       await page.getByRole("combobox", { name: "换装" }).selectOption("vest");
       await page.getByRole("combobox", { name: "场景" }).selectOption("night");
-      assert.match(await page.locator(".model-stage img.home-scene-character").getAttribute("src"), /model-concern/);
+      assert.match(await page.locator(".model-stage img.home-scene-character").getAttribute("src"), /home-chiyan-vest-/);
       assert.match(await page.locator(".model-stage img.home-scene-background").getAttribute("src"), /night/);
       await page.reload();
       assert.equal(await page.getByRole("combobox", { name: "切换角色" }).inputValue(), "chiyan");
       await page.getByText("换装与场景", { exact: true }).click();
       assert.equal(await page.getByRole("combobox", { name: "换装" }).inputValue(), "vest");
+      assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "night");
+      await page.getByRole("button", { name: "撤销场景" }).click();
+      assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "auto");
       await page.getByRole("button", { name: "恢复默认" }).click();
       assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "auto");
 
@@ -356,3 +367,254 @@ test("schedule conflicts retain the local copy and keep polling unrelated remind
     await context.close();
   }
 });
+
+test("a stalled session exposes only the shell until a verified retry", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.route("**/api/session", () => {}, { times: 1 });
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      "yi.companion:v1:account:account-a:nanyu:messages": [{ from: "him", text: "已验证记录", time: "12:00" }],
+    });
+    await page.getByRole("button", { name: "重试", exact: true }).waitFor({ timeout: 12000 });
+    assert.equal(await page.locator(".chat-window").count(), 0);
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expectText(page, "已验证记录");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a blocked deletion marker resets the account without a reload loop", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.addInitScript(() => {
+      const save = window.Storage.prototype.setItem;
+      window.Storage.prototype.setItem = function (key, value) {
+        if (key.endsWith(":stateGeneration")) throw new Error("storage full");
+        save.call(this, key, value);
+      };
+    });
+    await page.route("**/api/state", route => route.fulfill({ json: {
+      generation: "cleared", state: { messages: [{ from: "him", text: "清空后新记录", time: "10:00" }] },
+    } }));
+    await localSetup(page, { "ai-companion.activation": activation("account-a", "fixture-session-a") });
+    await expectText(page, "清空后新记录");
+  } finally {
+    await context.close();
+  }
+});
+
+test("checkout stops before redirect when order storage fails", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.route("**/api/payment", route => route.fulfill({ json: {
+      orderId: "mock", checkoutToken: "fixture", paymentHtml: "<form></form>",
+    } }));
+    await page.goto(origin);
+    await page.evaluate(() => {
+      const save = window.Storage.prototype.setItem;
+      window.Storage.prototype.setItem = function (key, value) {
+        if (key === "ai-companion.paymentOrder") throw new Error("storage full");
+        save.call(this, key, value);
+      };
+    });
+    await nav(page, "我的");
+    await page.getByText("支付宝安全支付").click({ timeout: 5000 });
+    await expectText(page, "无法保存订单，请允许浏览器存储后再付款。");
+  } finally {
+    await context.close();
+  }
+});
+
+test("cross-device clear removes both roles and scene records but retains account and orders", async () => {
+  const { page, context } = await fixture(390);
+  const prefix = "yi.companion:v1:account:account-a:";
+  try {
+    await page.route("**/api/state", route => route.fulfill({ json: {
+      generation: "cleared-another-device",
+      state: { messages: [{ from: "him", text: "云端新记录", time: "10:00" }] },
+    } }));
+    await localSetup(page, {
+      "ai-companion.activation": activation("account-a", "fixture-session-a"),
+      [prefix + "nanyu:messages"]: [{ from: "him", text: "旧南屿", time: "10:00" }],
+      [prefix + "chiyan:messages"]: [{ from: "him", text: "旧迟砚", time: "10:00" }],
+      [prefix + "chiyan:bedroomLayers"]: { blanket: true, lamp: true },
+      [prefix + "chiyan:feedback"]: { old: "like" },
+      [prefix + "nanyu:shopOrder"]: { orderId: "test-order", status: "pending" },
+    });
+    await expectText(page, "云端新记录");
+    const saved = await page.evaluate(prefix => Object.fromEntries(Object.entries(localStorage)
+      .filter(([key]) => key.startsWith(prefix) || key === "ai-companion.activation")), prefix);
+    assert.ok(!saved[prefix + "nanyu:messages"]?.includes("旧南屿"));
+    assert.ok(!saved[prefix + "chiyan:messages"]?.includes("旧迟砚"));
+    assert.ok(!saved[prefix + "chiyan:bedroomLayers"]?.includes("true"));
+    assert.ok(!saved[prefix + "chiyan:feedback"]?.includes("old"));
+    assert.match(saved[prefix + "nanyu:shopOrder"], /test-order/);
+    assert.match(saved["ai-companion.activation"], /fixture-session-a/);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [390, 1440]) {
+  test("bedroom task changes drive all lamp states, replacements, refresh and role isolation " + width, async () => {
+    const { page, context } = await fixture(width, {
+      bedroom: ["blanket-fort"],
+      balcony: ["balcony-herbs", "window-vase"],
+      kitchen: ["midnight-pasta"],
+    });
+    const blanket = page.locator(".bed-surface-blanket");
+    const lamp = page.locator(".room-canvas img[src*='placed-bedroom-lamp']");
+    const glow = page.locator(".bed-front-lamp-preview");
+    const closeTask = () => page.getByRole("button", { name: "收起当前事件" }).click();
+    const openTask = () => page.getByRole("button", { name: /床边毛毯/ }).click();
+    const choose = name => page.getByRole("button", { name, exact: true }).click();
+    const enterRoom = async name => {
+      await nav(page, "共同生活");
+      await Promise.all([
+        page.waitForResponse(response => response.url().includes("/api/content?scene=")),
+        choose(name),
+      ]);
+      await page.getByText("点击画面中发光的物件开始。", { exact: true }).waitFor();
+    };
+    try {
+      await localSetup(page, { "ai-companion.activation": activation("account-a", "fixture-session-a") });
+      await enterRoom("卧室");
+      assert.equal(await lamp.count(), 0);
+      await openTask();
+      await choose("小夜灯");
+      await glow.waitFor();
+      await choose("小夜灯");
+      assert.equal(await lamp.count(), 0);
+      await choose("柔软毛毯");
+      await blanket.waitFor();
+      await closeTask();
+      assert.equal(await blanket.count(), 0);
+
+      await openTask();
+      await choose("柔软毛毯");
+      await choose("小夜灯");
+      await glow.waitFor();
+      await choose("会议文件");
+      assert.equal(await blanket.count(), 0);
+      await page.locator("[data-task-slot=bed] img[alt='会议文件']").waitFor();
+      await choose("柔软毛毯");
+      assert.equal(await lamp.count(), 0);
+      await choose("小夜灯");
+      assert.equal(await page.locator("[data-task-slot=bed] img[alt='会议文件']").count(), 0);
+      await choose("柔软毛毯");
+      assert.equal(await blanket.count(), 0);
+      await closeTask();
+      await blanket.waitFor();
+
+      await page.reload();
+      await enterRoom("卧室");
+      await glow.waitFor();
+      await blanket.waitFor();
+      await choose("床前灯");
+      assert.match(await lamp.getAttribute("src"), /lamp-off/);
+      assert.equal(await glow.count(), 0);
+      assert.equal(await blanket.count(), 1);
+      await page.reload();
+      await enterRoom("卧室");
+      assert.match(await lamp.getAttribute("src"), /lamp-off/);
+      assert.equal(await blanket.count(), 1);
+
+      await nav(page, "首页");
+      await page.getByRole("combobox", { name: "切换角色" }).selectOption("chiyan");
+      await enterRoom("卧室");
+      assert.equal(await lamp.count(), 0);
+      assert.equal(await blanket.count(), 0);
+      await openTask();
+      await choose("小夜灯");
+      await choose("会议文件");
+      await closeTask();
+      await glow.waitFor();
+      assert.equal(await blanket.count(), 0);
+      await nav(page, "首页");
+      await page.getByRole("combobox", { name: "切换角色" }).selectOption("nanyu");
+      await enterRoom("卧室");
+      assert.match(await lamp.getAttribute("src"), /lamp-off/);
+      assert.equal(await blanket.count(), 1);
+      await choose("床前灯");
+      await glow.waitFor();
+      if (process.env.YIBAN_SCENE_SCREENSHOTS) {
+        await page.locator(".living-house-stage").evaluate(stage => stage.scrollIntoView({ block: "start" }));
+        await page.locator(".room-canvas img").evaluateAll(images => Promise.all(images.map(img => img.decode())));
+        await page.screenshot({ path: `/tmp/bedroom-tasks-${width}.png`, animations: "disabled" });
+      }
+
+      await enterRoom("阳台");
+      await page.getByRole("button", { name: /香草盆/ }).click();
+      const waterSaved = page.waitForResponse(response => {
+        const request = response.request();
+        return response.url().endsWith("/api/state") && request.method() === "PUT" &&
+          request.postDataJSON().state.livingGame?.plant?.log[0]?.action === "water";
+      });
+      await choose("给香草盆浇水");
+      const stream = page.locator(".room-canvas img[src*='water-stream-nanyu']");
+      await stream.waitFor();
+      await choose("罗勒");
+      await page.locator("[data-task-slot=herb-planter] img[alt='罗勒']").waitFor();
+      await choose("迷迭香");
+      await choose("回到小屋");
+      await waterSaved;
+      if (process.env.YIBAN_SCENE_SCREENSHOTS) {
+        await page.locator(".living-house-stage").evaluate(stage => stage.scrollIntoView({ block: "start" }));
+        await page.locator(".room-canvas img").evaluateAll(images => Promise.all(images.map(img => img.decode())));
+        await page.screenshot({ path: `/tmp/balcony-tasks-${width}.png`, animations: "disabled" });
+      }
+      await page.reload();
+      await enterRoom("阳台");
+      await stream.waitFor();
+      await page.locator("[data-task-slot=herb-planter] img[alt='罗勒']").waitFor();
+      await choose("收起水壶");
+      assert.equal(await stream.count(), 0);
+      await page.getByRole("button", { name: /月白蔷薇/ }).click();
+      assert.match(await page.locator("[data-plant-action=water]").innerText(), /1\/2/);
+      await choose("收起花朵照料");
+      await page.getByRole("button", { name: /窗边花器/ }).click();
+      await choose("白玫瑰");
+      await page.locator("[data-task-slot=flower-vase]").getByText("白玫瑰 · 待素材").waitFor();
+      assert.equal(await page.locator("[data-task-slot=flower-vase] img").count(), 0);
+      await closeTask();
+      assert.equal(await page.locator("[data-task-slot=flower-vase]").count(), 0);
+      await nav(page, "首页");
+      await page.getByRole("combobox", { name: "切换角色" }).selectOption("chiyan");
+      await enterRoom("阳台");
+      assert.equal(await page.locator(".room-canvas img[src*='water-stream']").count(), 0);
+      assert.equal(await page.locator("[data-task-slot=herb-planter]").count(), 0);
+      await page.getByRole("button", { name: /香草盆/ }).click();
+      await choose("给香草盆浇水");
+      await page.locator(".room-canvas img[src*='water-stream-chiyan']").waitFor();
+      await closeTask();
+      await enterRoom("厨房");
+      await page.getByRole("button", { name: /灶台上的锅/ }).click();
+      const ingredient = page.locator(".cooking-ingredient").filter({ hasText: "意面" });
+      const pasta = page.locator("[data-task-slot=stove-pot] img[alt='意面']");
+      await ingredient.click();
+      await pasta.waitFor();
+      await page.getByRole("button", { name: /灶台上的锅/ }).click();
+      assert.equal(await ingredient.getAttribute("aria-pressed"), "true");
+      await pasta.waitFor();
+      await closeTask();
+      await page.getByRole("button", { name: /灶台上的锅/ }).click();
+      assert.equal(await ingredient.getAttribute("aria-pressed"), "false");
+      assert.equal(await pasta.count(), 0);
+      await ingredient.click();
+      await ingredient.click();
+      assert.equal(await pasta.count(), 0);
+      await ingredient.click();
+      await page.locator(".cooking-ingredient").filter({ hasText: "口蘑" }).click();
+      await page.locator(".cooking-technique").first().click();
+      await choose("和他一起开火");
+      await choose("一起尝尝");
+      await choose("回到小屋");
+      await pasta.waitFor();
+      await page.locator("[data-task-slot=stove-pot] img[alt='口蘑']").waitFor();
+    } finally {
+      await context.close();
+    }
+  });
+}

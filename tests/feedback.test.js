@@ -10,6 +10,9 @@ test("feedback is idempotent and isolated, and contains only ID plus choice", ()
   assert.deepEqual(rateReply(store, "A", id, "like"), { [id]: "like" });
   assert.deepEqual(rateReply(store, "A", id, "like"), { [id]: "like" });
   assert.equal(writes, 1);
+  const current = "1798460100000." + id;
+  assert.deepEqual(rateReply(store, "A", current, "unlike"), { [id]: "like", [current]: "unlike" });
+  assert.deepEqual(rateReply(store, "A", current, null), { [id]: "like" });
   rateReply(store, "B", id, "unlike");
   assert.equal(JSON.parse(values.get("A"))[id], "like");
   assert.throws(() => rateReply(store, "B", "personal notes", "like"));
@@ -22,4 +25,13 @@ test("rating a new turn does not clear a previous visible turn's rating", () => 
     rateReply(store, "A", "00000000-0000-0000-0000-" + String(index).padStart(12, "0"), "like");
   }
   assert.equal(Object.keys(JSON.parse(value)).length, 81);
+});
+
+test("undo removes just the selected reply", () => {
+  const id = "00000000-0000-0000-0000-000000000011";
+  let value;
+  const store = { getItem: () => value, setItem(_key, next) { value = next; } };
+  rateReply(store, "A", id, "like");
+  assert.deepEqual(rateReply(store, "A", id, null), {});
+  assert.equal(value, "{}");
 });
