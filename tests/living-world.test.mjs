@@ -9,6 +9,7 @@ import {
   getPlantCareAvailability,
   getPlantCareUsage,
   missionLocations,
+  livingShopItems,
   renamePlant,
   reconcileOwnedShopItems,
   sharedFlower,
@@ -126,10 +127,10 @@ test("room changes render optimistically before remote content resolves", async 
   assert.ok(functionBody.indexOf("refreshLivingMissions") < functionBody.indexOf("loadLivingMissions"));
 });
 
-test("living room uses audio playlist and outfit-specific room poses", async () => {
+test("living room uses audio playlist and outfit previews", async () => {
   const source = await readFile(new URL("../src/LivingGamePanel.jsx", import.meta.url), "utf8");
   assert.match(source, /livingAudioTracks/);
-  assert.match(source, /outfitPoseAssets/);
+  assert.match(source, /thumbnail\(previewOutfitId\)/);
   assert.match(source, /data-outfit-pose/);
 });
 
@@ -139,20 +140,12 @@ test("shared flower hotspot stays clear of the flower rack", () => {
   assert.ok(distance >= 12, `shared flower is only ${distance.toFixed(1)}% from the flower rack`);
 });
 
-test("living characters stay secondary to the room composition", async () => {
-  const css = await readFile(new URL("../src/living-house.css", import.meta.url), "utf8");
-  const characterWidths = [...css.matchAll(/\.house-character(?:\.outfit-room-pose)?\s*\{[\s\S]*?width:\s*(\d+)%/g)]
-    .map((match) => Number(match[1]));
-  assert.ok(characterWidths.length >= 1);
-  assert.match(css, /left: var\(--foot-x\)/);
-  assert.ok(Math.max(...characterWidths) <= 68, `largest character width is ${Math.max(...characterWidths)}%`);
-});
-
-test("gifts and decor render as quiet scene assets instead of hotspots", async () => {
-  const source = await readFile(new URL("../src/LivingGamePanel.jsx", import.meta.url), "utf8");
-  assert.match(source, /propLayers/);
-  assert.match(source, /house-scene-prop/);
-  assert.match(source, /deepsea-wallpaper-layer/);
-  assert.doesNotMatch(source, /house-gift-layer/);
-  assert.doesNotMatch(source, /house-decor-layer/);
+test("props are placed in the room stack with the approved occlusion order", async () => {
+  const { roomScene } = await import("../src/sceneManifest.js");
+  const stack = room => roomScene(room, "nanyu", livingShopItems.filter(item => item.sceneRoom === room),
+    { blanket: true, lamp: true }, false).map(layer => layer.src).join(" ");
+  assert.match(stack("living"), /reading-chair.*sit-shadow.*sit-layer.*table-occlusion.*music-box/);
+  assert.match(stack("wardrobe"), /deepsea-wallpaper.*mirror-layer.*ink-pen/);
+  assert.match(stack("kitchen"), /cook-layer.*kitchen-foreground.*pendant-occlusion/);
+  assert.match(stack("bedroom"), /blanket.*sit-shadow.*sit-layer.*lamp-on.*lamp-glow/);
 });

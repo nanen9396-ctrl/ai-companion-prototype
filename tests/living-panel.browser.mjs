@@ -50,6 +50,7 @@ async function panel(t) {
   t.after(() => page.close());
   await page.route("**/*", route => {
     const path = new URL(route.request().url()).pathname;
+    if (/^\/muse\/[\w/-]+\.webp$/.test(path)) return route.fulfill({ path: "public" + path });
     if (path === "/") return route.fulfill({ contentType: "text/html", body: "<main></main>" });
     if (/^\/assets\/[\w-]+\.(png|webp)$/.test(path)) return route.fulfill({ path: "public" + path });
     if (/^\/assets\/music\/[\w-]+\.mp3$/.test(path)) return route.fulfill({ path: "public" + path });
@@ -75,9 +76,9 @@ test("hidden house and outfit previews do not fetch offscreen poses", async t =>
   await page.evaluate(() => draw({ outfit: "moon-coat" }));
   await page.locator(".house-character").evaluate(img => img.decode());
   await page.waitForLoadState("networkidle");
-  assert.deepEqual(images.filter(src => src.includes("pose")), [
-    "/assets/living-pose-living.png", "/assets/living-pose-moon-living.png",
-  ]);
+  assert.ok(images.includes("/muse/room-layers/living-nanyu-living-home-sit-layer.webp"));
+  assert.ok(images.includes("/muse/props/thumbnails/thumb-moon-coat.webp"));
+  assert.ok(images.every(src => !src.includes("chiyan") && !src.includes("bedroom")));
 });
 
 test("muted room changes defer audio until playback is requested", async t => {
@@ -105,22 +106,47 @@ test("reselecting a room keeps an unfinished mission; switching still works", as
   assert.equal(await page.locator(".mission-drawer.open .living-options .selected").count(), 1);
   await page.getByRole("button", { name: "厨房", exact: true }).click();
   assert.deepEqual(await page.evaluate(() => changes), ["kitchen"]);
-  assert.equal(await page.locator(".house-character").getAttribute("src"), "/assets/living-pose-kitchen.png");
+  assert.equal(await page.locator(".house-character").getAttribute("src"), "/muse/room-layers/living-nanyu-kitchen-home-cook-layer.webp");
 });
 
 test("bed layers coexist, persist and stay with the selected companion", async t => {
   const page = await panel(t);
   await page.evaluate(() => draw({ room: "bedroom" }));
-  await page.getByRole("button", { name: /毛毯预览/ }).click();
-  await page.getByRole("button", { name: /床前灯预览/ }).click();
+  await page.getByRole("button", { name: /毛毯/ }).click();
+  await page.getByRole("button", { name: /床前灯/ }).click();
   const layers = page.locator(".bed-surface-blanket, .bed-front-lamp-preview");
   assert.equal(await layers.count(), 2);
   await page.evaluate(() => draw({ room: "bedroom", characterId: "chiyan" }));
   assert.equal(await layers.count(), 0);
-  assert.match(await page.locator(".house-character").getAttribute("src"), /model-listening/);
+  assert.match(await page.locator(".house-character").getAttribute("src"), /living-chiyan-bedroom-home-sit-layer/);
   await page.evaluate(() => draw({ room: "bedroom" }));
   assert.equal(await layers.count(), 2);
   assert.match(await page.evaluate(() => localStorage.getItem("yi.companion:v1:guest:nanyu:bedroomLayers")), /"lamp":true/);
-  await page.getByRole("button", { name: /床前灯预览/ }).click();
+  await page.getByRole("button", { name: /床前灯/ }).click();
   assert.equal(await layers.count(), 1);
+});
+
+test("both roles use aligned layers, including the V5 balcony watering sequence", async t => {
+  const page = await panel(t);
+  for (const characterId of ["nanyu", "chiyan"]) {
+    for (const room of ["living", "bedroom", "kitchen", "wardrobe", "balcony"]) {
+      await page.evaluate(options => draw(options), { characterId, room });
+      const layers = page.locator(".room-canvas img");
+      await layers.evaluateAll(images => Promise.all(images.map(image => image.decode())));
+      assert.ok(await layers.evaluateAll(images => images.every(image =>
+        image.naturalWidth === 1536 && image.naturalHeight === 1024 &&
+        image.width === images[0].width && image.height === images[0].height)));
+      assert.ok((await page.locator(".house-character").getAttribute("src")).includes(characterId + "-" + room));
+    }
+    await page.getByRole("button", { name: "展示浇水动作" }).click();
+    const files = await page.locator(".room-canvas img").evaluateAll(images => images.map(img => img.src.split("/").pop()));
+    assert.deepEqual(files, [
+      "room-balcony-day.webp",
+      "living-" + characterId + "-balcony-home-water-shadow.webp",
+      "balcony-potted-rosemary-layer.webp",
+      "living-" + characterId + "-balcony-home-water-char-no-can.webp",
+      "balcony-watering-can-" + characterId + "-layer.webp",
+      "balcony-water-stream-" + characterId + "-layer.webp",
+    ]);
+  }
 });

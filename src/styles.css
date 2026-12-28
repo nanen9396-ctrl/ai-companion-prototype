@@ -3816,3 +3816,50 @@ button {
     bottom: max(calc(58px + env(safe-area-inset-bottom)), var(--keyboard, 0px));
   }
 }
+
+.model-stage { container-type: size; }
+.home-canvas {
+  position: absolute;
+  height: max(100%, 177.778cqw);
+  aspect-ratio: 9 / 16;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+}
+.home-canvas .weather-art { position: absolute; inset: 0; width: 100%; opacity: .65; }
+.home-canvas.seated :is(.home-scene-character, .seat-shadow) {
+  position: absolute;
+  inset: 28.0729% auto auto 38.9815%;
+  width: 68.2667%;
+  height: auto;
+  filter: none;
+  animation: layer-in 220ms ease;
+}
+.model-stage .home-canvas:not(.seated) .home-scene-character {
+  inset: auto 12% 12% auto;
+  width: 76%;
+  height: 75%;
+  object-position: center bottom;
+}
+@media (min-width: 1024px) {
+  .home-canvas {
+    height: max(100%, 56.25cqw);
+    aspect-ratio: 16 / 9;
+    left: 74%;
+    translate: -74% -50%;
+  }
+  .home-canvas.seated :is(.home-scene-character, .seat-shadow) {
+    left: 60.625%;
+    top: 22.8704%;
+    width: 26.6667%;
+  }
+  .model-stage .home-canvas:not(.seated) .home-scene-character {
+    inset: auto 10% 2% auto;
+    width: 42%;
+    height: 93%;
+  }
+}
+.action-art { width: min(65vw, 360px); max-height: 68dvh; object-fit: contain; }
+@media (prefers-reduced-motion: reduce) {
+  .home-canvas.seated :is(.home-scene-character, .seat-shadow) { animation: none; }
+}

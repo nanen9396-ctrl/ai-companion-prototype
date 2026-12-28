@@ -150,12 +150,15 @@ for (const width of [390, 1440]) {
       await page.getByText("换装与场景", { exact: true }).click();
       await page.getByRole("combobox", { name: "换装" }).selectOption("vest");
       await page.getByRole("combobox", { name: "场景" }).selectOption("night");
-      assert.match(await page.locator(".model-stage img.home-scene-character").getAttribute("src"), /model-concern/);
+      assert.match(await page.locator(".model-stage img.home-scene-character").getAttribute("src"), /home-chiyan-vest-/);
       assert.match(await page.locator(".model-stage img.home-scene-background").getAttribute("src"), /night/);
       await page.reload();
       assert.equal(await page.getByRole("combobox", { name: "切换角色" }).inputValue(), "chiyan");
       await page.getByText("换装与场景", { exact: true }).click();
       assert.equal(await page.getByRole("combobox", { name: "换装" }).inputValue(), "vest");
+      assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "night");
+      await page.getByRole("button", { name: "撤销场景" }).click();
+      assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "auto");
       await page.getByRole("button", { name: "恢复默认" }).click();
       assert.equal(await page.getByRole("combobox", { name: "场景" }).inputValue(), "auto");
 
@@ -449,3 +452,29 @@ test("cross-device clear removes both roles and scene records but retains accoun
     await context.close();
   }
 });
+
+for (const width of [390, 1440]) {
+  test("bedroom task choices persist and share the room controls " + width, async () => {
+    const { page, context } = await fixture(width);
+    try {
+      await localSetup(page, { "ai-companion.activation": activation("account-a", "fixture-session-a") });
+      await nav(page, "共同生活");
+      await page.getByRole("button", { name: "卧室", exact: true }).click();
+      await page.getByRole("button", { name: /床边毛毯/ }).click();
+      await page.getByRole("button", { name: "柔软毛毯" }).click();
+      await page.locator(".bed-surface-blanket").waitFor();
+      await page.getByRole("button", { name: "小夜灯" }).click();
+      await page.locator(".bed-front-lamp-preview").waitFor();
+      await page.reload();
+      await nav(page, "共同生活");
+      await page.getByRole("button", { name: "卧室", exact: true }).click();
+      await page.locator(".bed-front-lamp-preview").waitFor();
+      await page.locator(".bed-surface-blanket").waitFor();
+      await page.getByRole("button", { name: "床前灯", exact: true }).click();
+      assert.equal(await page.locator(".bed-front-lamp-preview").count(), 0);
+      assert.equal(await page.locator(".bed-surface-blanket").count(), 1);
+    } finally {
+      await context.close();
+    }
+  });
+}

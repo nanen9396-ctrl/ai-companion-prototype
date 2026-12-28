@@ -1,4 +1,4 @@
-import { renderAsset, homeBackground, homeCharacter as characterArt, actionFrame } from "./sceneManifest.js";
+import { homePortrait } from "./sceneManifest.js";
 import { local as localStorage, sessionStore as sessionStorage } from "./browserStorage.js";
 import { changedFields, mergeInbox } from "./cloudState.js";
 import LegacyRecords from "./LegacyRecords.jsx";
@@ -180,14 +180,6 @@ const appearanceOptions = [
   { key: "warm", label: "温柔近景", note: "柔和 · 陪伴感", src: "/assets/model-noble-warm.png" },
   { key: "guard", label: "守护状态", note: "冷静 · 安全感", src: "/assets/model-noble-guard.png" },
 ];
-
-const homeSceneAssets = Object.fromEntries(
-  ["morning", "day", "dusk", "night"].map((phase) => [phase, `/assets/home-scene-${phase}.webp`]),
-);
-
-const homeCharacterAssets = Object.fromEntries(
-  ["calm", "warm", "concern", "guard", "butler"].map((state) => [state, `/assets/home-character-${state}.webp`]),
-);
 
 const quickActions = [
   { key: "voice", label: "想听你的声音", type: "voice", icon: Phone },
@@ -465,7 +457,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
   const feedbackKey = roleKey("feedback");
   const isNanyu = character.id === "nanyu";
   const companionName = isNanyu ? nanyuName : character.name;
-  const portrait = character.portrait;
+  const avatar = character.portrait;
   const pending = useRef(null);
   const [proposal, setProposal] = useState(null);
   const [notice, setNotice] = useState("");
@@ -678,10 +670,13 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
   const homeCharacter = resolveHomeCharacter(appearanceState.key, modelState.tone);
 
   useEffect(() => subscribePwaInstall(setPwaInstallState), []);
-  const homePose = characterArt(character.id, appearanceState.key, "idle", modelState.tone);
-  const phase = scene === "auto" ? homeTimePhase : scene;
-  const homeCharacterSrc = renderAsset(homePose, isNanyu ? homeCharacterAssets[homeCharacter] || homeCharacterAssets.calm : appearanceState.src);
-  const homeSceneSrc = homeSceneAssets[phase] || homeSceneAssets.night;
+  const phase = ["day", "night", "morning", "dusk"].includes(scene) ? scene : homeTimePhase;
+  const portrait = homePortrait(character.id, appearanceState.key, modelState.tone, phase, homePortraitResponding);
+  const [previousScene, setPreviousScene] = useRoleValue(scope, character.id, "previousScene", () => null);
+  function changeScene(next) {
+    setPreviousScene(scene);
+    setScene(next);
+  }
   const taskTime = splitTaskTime(newTaskTime);
   const allLivingMissions = useMemo(
     () => mergeCatalogMissions(livingMissions, catalogMissions),
@@ -2035,7 +2030,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
       <section className={`app-home ${pageClass}`} aria-label="AI 陪伴助手首页">
         <header className="hero">
           <div className="portrait-wrap">
-            <img loading="lazy" src={portrait} alt={`${companionName} 头像`} />
+            <img loading="lazy" src={avatar} alt={`${companionName} 头像`} />
             <span className="presence-dot" aria-label="在线" />
           </div>
 
@@ -2073,38 +2068,43 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
             <label>换装 <select aria-label="换装" value={appearanceState.key} onChange={event => setAppearance(event.target.value)}>
               {outfits.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
             </select></label>
-            <label>场景 <select aria-label="场景" value={scene} onChange={event => setScene(event.target.value)}>
+            <label>场景 <select aria-label="场景" value={scene} onChange={event => changeScene(event.target.value)}>
               <option value="auto">随时间变化</option><option value="day">日光客厅</option><option value="night">夜色室内</option>
             </select></label>
-            <button type="button" onClick={() => { setAppearance(initialLook(character.id)); setScene("auto"); }}>恢复默认</button>
+            <button type="button" onClick={() => { setAppearance(initialLook(character.id)); changeScene("auto"); }}>恢复默认</button>
+            {previousScene && <button type="button" onClick={() => {
+              setScene(previousScene);
+              setPreviousScene(null);
+            }}>撤销场景</button>}
           </details>
           <p>{character.intro} · AI 虚构角色</p>
         </div>
         <section
-          className={`model-stage ${isNanyu ? "" : "chiyan-stage"} model-${modelState.tone} appearance-${appearanceState.key} scene-${homeTimePhase} weather-${homeWeather} ${homePortraitResponding ? "is-responding" : ""}`}
+          className={`model-stage ${isNanyu ? "" : "chiyan-stage"} model-${modelState.tone} appearance-${appearanceState.key} scene-${phase} weather-${homeWeather} ${homePortraitResponding ? "is-responding" : ""}`}
           aria-label={`${companionName}正在${modelState.label}，点击与他互动`}
-          data-pending-art={homeCharacterSrc !== homePose ? homePose : undefined}
-          data-background={homeBackground(phase, window.innerWidth >= 1024 ? "desktop" : "mobile")}
           data-home-character={homeCharacter}
-          data-home-scene={homeTimePhase}
+          data-home-scene={phase}
           data-home-weather={homeWeather}
           onClick={triggerHomePortraitResponse}
           onKeyDown={handleHomePortraitKeyDown}
           role="button"
           tabIndex="0"
         >
-          <img key={homeSceneSrc} className="home-scene-background" src={renderAsset(homeBackground(phase, "mobile"), homeSceneSrc)}
-            srcSet={renderAsset(homeBackground(phase, "desktop")) && `${homeBackground(phase, "desktop")} 1440w, ${renderAsset(homeBackground(phase, "mobile"), homeSceneSrc)} 390w`}
-            alt="" aria-hidden="true" fetchPriority="high" />
-          <span className="home-weather-layer" aria-hidden="true" />
-          <span className="home-character-shadow" aria-hidden="true" />
-          <img
-            key={homeCharacterSrc}
-            className="home-scene-character"
-            src={homeCharacterSrc}
-            fetchPriority="high"
-            alt={`${companionName}：${modelState.label}`}
-          />
+          <div className={portrait.shadow ? "home-canvas seated" : "home-canvas"}>
+            <picture>
+              <source media="(min-width: 1024px)" srcSet={"/muse/backgrounds/home-bg-" + phase + "-desktop.webp"} />
+              <img className="home-scene-background" src={"/muse/backgrounds/home-bg-" + phase + "-mobile.webp"}
+                alt="" fetchPriority="high" />
+            </picture>
+            {homeWeather === "cloud" && <span className="home-weather-layer" aria-hidden="true" />}
+            {["rain", "snow"].includes(homeWeather) && <picture>
+              <source media="(min-width: 1024px)" srcSet={"/muse/fx/fx-" + homeWeather + "-desktop.webp"} />
+              <img className="weather-art" src={"/muse/fx/fx-" + homeWeather + "-mobile.webp"} alt="" />
+            </picture>}
+            {portrait.shadow && <img className="seat-shadow" src={portrait.shadow} alt="" />}
+            <img key={portrait.src} className="home-scene-character" src={portrait.src}
+              fetchPriority="high" alt={companionName + "：" + modelState.label} />
+          </div>
           <span className="home-scene-light" aria-hidden="true" />
         </section>
         <audio
@@ -2594,7 +2594,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
 
           <div className="profile-card">
             <div className="profile-avatar">
-            <img src={portrait} loading="lazy" alt={`${companionName} 头像`} />
+            <img src={avatar} loading="lazy" alt={`${companionName} 头像`} />
             </div>
             <div>
               <p className="profile-kicker">一对一陪伴服务</p>
@@ -3027,8 +3027,8 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         )}
         {actionEffect && (
           <div className={`hug-layer action-${actionEffect.key}`} aria-live="polite" key={actionEffect.stamp}>
-            {isNanyu ? <ChibiFigure mood={actionEffect.key} label={`Q 版${actionEffect.label}`} />
-              : <span data-pending-art={actionFrame(character.id, actionEffect.key)}>迟砚动作待素材</span>}
+            <img className="action-art" src={"/muse/characters/action-" + character.id + "-" + actionEffect.key + ".webp"}
+              alt={companionName + "：" + actionEffect.label} />
             <span className="action-caption">{actionEffect.label === "陪我一会儿" ? "他安静地靠近了你。" : "收到你的心意了。"}</span>
           </div>
         )}
