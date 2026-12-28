@@ -423,13 +423,16 @@ test("weather advice mentioning an appliance uses observations and never acts", 
   const { deviceWrites } = offline(t, () => completion("unexpected"), {
     weather(_, url) {
       if (url.pathname.includes("/geo/")) {
+        assert.equal(url.searchParams.get("location"), "上海");
         return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
       }
       return Response.json({ code: "200", now: { text: "晴", temp: "28" } });
     },
   });
-  const result = await chat(message("上海今天天气适合开空调呢？"), true);
-  assert.match(result.body.reply, /上海.*晴.*28°C/);
+  for (const query of ["上海今天天气适合开空调呢？", "空调关了，上海温度多少？"]) {
+    const result = await chat(message(query), true);
+    assert.match(result.body.reply, /上海.*晴.*28°C/);
+  }
   assert.deepEqual(deviceWrites, []);
 });
 

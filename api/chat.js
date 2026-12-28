@@ -331,7 +331,8 @@ function applyDeviceControlToList(devices, deviceName, action) {
 
 const outdoorWeather = /天气|气温|下雨|降雨|雨伞|风速|冷不冷|热不热|下雪/;
 function weatherRequest(text) {
-  return outdoorWeather.test(text) || (/温度/.test(text) && !/空调|加热器/.test(text));
+  const question = questionClause(text);
+  return outdoorWeather.test(text) || (/温度/.test(question) && !/空调|加热器/.test(question));
 }
 
 const deviceWords = /设备|灯|空调|窗帘|插座|音箱|门锁|燃气|摄像头|加热器/;
