@@ -6,6 +6,13 @@ create table if not exists public.chat_turns (
   completed jsonb,
   expires_at timestamptz not null
 );
+-- A staging database may already have the draft 024. Its undated client IDs
+-- cannot safely be replayed after cleanup. Retire that RPC and expire draft rows.
+drop function if exists public.claim_chat_turn(text);
+alter table public.chat_turns add column if not exists completed jsonb;
+alter table public.chat_turns add column if not exists expires_at timestamptz;
+update public.chat_turns set expires_at = statement_timestamp() where expires_at is null;
+alter table public.chat_turns alter column expires_at set not null;
 create index if not exists chat_turns_expires_at on public.chat_turns (expires_at);
 alter table public.chat_turns enable row level security;
 revoke all on public.chat_turns from public, anon, authenticated;

@@ -356,7 +356,7 @@ function referencedDevice(text, devices) {
 }
 
 function inferWeatherLocation(text, profile) {
-  const normalized = String(text || "").trim();
+  const normalized = String(text || "").trim().replace(/^(?:今天|明天|后天|现在)/, "").replace(/的(?=天气|气温)/, "");
   const explicit = normalized.match(/(?:查一下|查询|看看|告诉我)?([\u4e00-\u9fa5A-Za-z]{2,20}?)(?:今天|现在|实时|明天|后天)?(?:天气|气温|温度|下雨|降雨|风速)/)?.[1];
   if (explicit && !/今天|现在|实时|明天|后天|这边|这里|当地|天气|气温|温度/.test(explicit)) return explicit;
   return profile?.location || "";
@@ -399,9 +399,13 @@ export default async function handler(req, res) {
     const previousText = cleanMessages.slice(0, -1).findLast(message => message.role === "user")?.content || "";
     const day = /后天/.test(latestText) ? 2 : /明天/.test(latestText) ? 1 : 0;
     const timeFollowup = /^(?:那)?(?:今天|现在|明天|后天)(?:呢|怎么样|如何)?[？?。]?$/;
-    const weatherContext = timeFollowup.test(latestText) && weatherWords.test(previousText) && !deviceWords.test(previousText);
+    // Walk only consecutive time questions. Never inherit a city across a topic change.
+    const weatherSource = timeFollowup.test(latestText)
+      ? cleanMessages.slice(0, -1).findLast(item => item.role === "user" && !timeFollowup.test(item.content))?.content || ""
+      : "";
+    const weatherContext = weatherWords.test(weatherSource) && !deviceWords.test(weatherSource);
     const needsWeather = (!deviceWords.test(latestText) && weatherWords.test(latestText)) || weatherContext;
-    const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下))[？?。]?$/.test(latestText)
+    const deviceFollowup = /^(?:那)?(?:它|那个|这个)?(?:呢|(?:现在)?(?:开着吗|关着吗|开了吗|关了吗|什么状态|开一下|关一下|打开它|关掉它|关闭它|打开|关闭|调到[0-9]+度))[？?。]?$/.test(latestText)
       && deviceWords.test(previousText);
     const needsDevices = !needsWeather && (deviceWords.test(latestText) || deviceFollowup);
     let storedProfile = null;
@@ -502,11 +506,14 @@ export default async function handler(req, res) {
     if (needsWeather) {
       const { toolCalls } = multipleLocations
         ? await callDeepSeek(apiKey, { messages: baseMessages, tools, tool_choice: "auto" }, { userId, signal, timings })
-        : { toolCalls: [{ args: { location: inferWeatherLocation(weatherContext ? previousText : latestText, profile) } }] };
+        : { toolCalls: [{ args: { location: inferWeatherLocation(weatherContext ? weatherSource : latestText, profile) } }] };
       const observations = [];
       for (const { args } of toolCalls.slice(0, 3)) {
         const lookupStart = Date.now();
-        observations.push(await getWeather(args.location || profile?.location, { userId, signal, day }));
+        const location = args.location || profile?.location;
+        if (multipleLocations && (!location || !latestText.includes(location))) continue;
+        const observation = await getWeather(location, { userId, signal, day });
+        observations.push(multipleLocations && observation === WEATHER_FAILURE ? location + "：" + observation : observation);
         timings.tool += Date.now() - lookupStart;
       }
       return respond(await finalizePayload({ reply: observations.join("\n") || WEATHER_FAILURE, ...usage }));
@@ -525,7 +532,10 @@ export default async function handler(req, res) {
     if (turn && ["RATE_LIMITED", "ANONYMOUS_LIMIT_REACHED"].includes(error.code) && !usage && !turn.usage) {
       await turn.release().catch(() => console.error("Could not release rejected turn"));
     }
-    if (turn && usage && !deviceStarted) await turn.retry(usage).catch(() => {});
+    if (turn && usage) {
+      if (deviceStarted) await turn.complete(usage, "uncertain").catch(() => {});
+      else await turn.retry(usage).catch(() => {});
+    }
     if (res.destroyed || res.writableEnded) return;
     if (res.headersSent) {
       const failure = { error: true, code: error.code || "CHAT_ERROR", status: error.statusCode || 500 };

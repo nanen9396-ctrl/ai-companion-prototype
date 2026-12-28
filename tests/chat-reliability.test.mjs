@@ -374,3 +374,28 @@ test("a failure after heartbeat terminates SSE with the upstream status", async 
   assert.equal(terminal.error, true);
   assert.equal(terminal.status, 502);
 });
+
+test("chained forecast questions keep the city, stop at a topic change and reject incomplete observations", async t => {
+  let valid = true;
+  const { attempts } = offline(t, () => completion("继续聊。"), {
+    weather(_, url) {
+      if (url.pathname.includes("/geo/")) {
+        assert.equal(url.searchParams.get("location"), "上海");
+        return Response.json({ code: "200", location: [{ id: "1", name: "上海" }] });
+      }
+      return Response.json({ code: "200", daily: [{}, {}, {
+        fxDate: "2027-01-05", textDay: "小雪", textNight: "阴", tempMin: "-1", tempMax: valid ? "2" : null,
+      }] });
+    },
+  });
+  const messages = ["上海的天气", "明天呢", "后天呢"].flatMap(text => [
+    { role: "assistant", content: "上一轮" }, { role: "user", content: text },
+  ]).slice(1);
+  assert.match((await chat({ messages })).body.reply, /上海.*小雪/);
+  valid = false;
+  assert.doesNotMatch((await chat({ messages })).body.reply, /小雪|°C/);
+  assert.equal(attempts.length, 0);
+  messages[2].content = "我想吃面";
+  await chat({ messages });
+  assert.equal(attempts.length, 1);
+});
