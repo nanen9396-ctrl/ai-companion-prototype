@@ -7,11 +7,12 @@ function safeStore(name) {
       try { return window[name].getItem(key); }
       catch { return null; }
     },
-    setItem(key, value) {
+    setItem(key, value, { requirePersistence = false } = {}) {
       try {
         window[name].setItem(key, value);
         temporary.delete(key);
       } catch {
+        if (requirePersistence) throw new Error("无法保存订单，请允许浏览器存储后再付款。");
         temporary.set(key, String(value));
         window.dispatchEvent(new window.Event("storage-unavailable"));
       }

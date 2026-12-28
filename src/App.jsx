@@ -1665,7 +1665,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         kind: "activation",
         status: "pending",
       };
-      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder), { requirePersistence: true });
       setPaymentOrder(nextOrder);
       setPurchaseStatus(`正在前往支付宝，请在收银台确认金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);
@@ -1697,7 +1697,7 @@ function AccountApp({ onReset, scope, initialActivation, initialProfile, needsSe
         kind: "shop",
         status: "pending",
       };
-      localStorage.setItem(paymentKey, JSON.stringify(nextOrder));
+      localStorage.setItem(paymentKey, JSON.stringify(nextOrder), { requirePersistence: true });
       setPaymentOrder(nextOrder);
       setShopPurchaseStatus(`正在前往支付宝，请确认「${item.name}」金额为 ¥${data.amount}。`);
       submitAlipayForm(data.paymentHtml);

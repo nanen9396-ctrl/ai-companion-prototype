@@ -397,3 +397,25 @@ test("a blocked deletion marker resets the account without a reload loop", async
     await context.close();
   }
 });
+
+test("checkout stops before redirect when order storage fails", async () => {
+  const { page, context } = await fixture(390);
+  try {
+    await page.route("**/api/payment", route => route.fulfill({ json: {
+      orderId: "mock", checkoutToken: "fixture", paymentHtml: "<form></form>",
+    } }));
+    await page.goto(origin);
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "ai-companion.paymentOrder") throw new Error("storage full");
+        save.call(this, key, value);
+      };
+    });
+    await nav(page, "我的");
+    await page.getByText("支付宝安全支付").click({ timeout: 5000 });
+    await expectText(page, "无法保存订单，请允许浏览器存储后再付款。");
+  } finally {
+    await context.close();
+  }
+});
