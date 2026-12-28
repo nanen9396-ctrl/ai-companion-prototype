@@ -619,8 +619,13 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
   const conflictKey = scopedKey(scope, "unsynced");
   const [conflictCopy, setConflictCopy] = useState(() => readLocal(conflictKey, null));
 
-  function preserveConflict(snapshot) {
-    const copy = { generation: generation.current, snapshot };
+  const latestSnapshot = useRef(null);
+  const previousConflict = useRef(conflictCopy);
+
+  function preserveConflict() {
+    const previous = previousConflict.current;
+    const earlier = previous ? [...(previous.earlier || []), previous.snapshot] : [];
+    const copy = { generation: generation.current, snapshot: latestSnapshot.current, earlier };
     writeLocal(conflictKey, copy);
     setConflictCopy(copy);
   }
@@ -895,13 +900,14 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       appearance: primaryAppearance,
       freeMessagesSent,
     });
+    latestSnapshot.current = snapshot;
     if (!initialSnapshot.current) {
       initialSnapshot.current = snapshot;
       if (savedCloud.current) savedCloud.current = snapshot;
       return;
     }
     if (cloudConflict.current) {
-      preserveConflict(snapshot);
+      preserveConflict();
       return;
     }
     async function save() {
@@ -915,7 +921,7 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       });
       if (response.status === 409) {
         cloudConflict.current = true;
-        preserveConflict(snapshot);
+        preserveConflict();
         return;
       }
       if (!response.ok) throw new Error("Cloud sync failed");
@@ -1978,13 +1984,17 @@ function AccountApp({ scope, initialActivation, initialProfile, needsSetup, acti
       {conflictCopy && <aside className="sync-warning" role="alert">
         另一设备已更新记录，本机改动未上传。请导出副本后刷新核对。
         <button type="button" onClick={() => {
-          const url = URL.createObjectURL(new Blob([JSON.stringify(conflictCopy.snapshot)], { type: "application/json" }));
+          const records = conflictCopy.earlier?.length
+            ? { ...conflictCopy.snapshot, earlier: conflictCopy.earlier }
+            : conflictCopy.snapshot;
+          const url = URL.createObjectURL(new Blob([JSON.stringify(records)], { type: "application/json" }));
           const link = document.createElement("a");
           link.href = url;
           link.download = "乙伴-未同步记录.json";
           link.click();
           URL.revokeObjectURL(url);
           localStorage.removeItem(conflictKey);
+          previousConflict.current = null;
           setConflictCopy(null);
           if (cloudConflict.current) window.location.reload();
         }}>导出未同步记录</button>
